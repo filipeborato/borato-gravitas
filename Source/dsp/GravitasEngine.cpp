@@ -77,8 +77,8 @@ void GravitasEngine::prepare (double sampleRate, int maxSamplesPerBlock)
     meterInR.prepare   (sampleRate);
     meterOutL.prepare  (sampleRate);
     meterOutR.prepare  (sampleRate);
-    for (auto& m : meterBandGr)   m.prepare (sampleRate);
-    meterGlobalGr.prepare          (sampleRate);
+    for (auto& m : meterBandGr)   { m.prepare (sampleRate); m.val = 0.f; }
+    meterGlobalGr.prepare          (sampleRate); meterGlobalGr.val = 0.f;
 
     prevOsMode = 0;
 }
@@ -98,8 +98,9 @@ void GravitasEngine::reset()
 
     meterInL.reset(); meterInR.reset();
     meterOutL.reset(); meterOutR.reset();
-    for (auto& m : meterBandGr) m.reset();
-    meterGlobalGr.reset();
+    // GR meters rest at 0 dB (no reduction), not the -100 dBFS level-meter floor.
+    for (auto& m : meterBandGr) { m.reset(); m.val = 0.f; }
+    meterGlobalGr.reset(); meterGlobalGr.val = 0.f;
 }
 
 // ============================================================================

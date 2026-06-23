@@ -14,3 +14,7 @@ Thumbs.db
 
 # JUCE generated
 JuceLibraryCode/
+
+# Local agent / tooling scratch
+.claude/
+ui_shot.png
