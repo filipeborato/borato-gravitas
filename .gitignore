@@ -1,0 +1,16 @@
+# Build output
+build/
+build-*/
+Builds/
+*.vcxproj*
+*.sln
+
+# IDE / OS
+.vs/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
+
+# JUCE generated
+JuceLibraryCode/
