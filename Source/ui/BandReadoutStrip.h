@@ -14,6 +14,10 @@ public:
     void setSelectedBand(int index);
     std::function<void(int)> onBandSelected;
 
+    // Live per-band voicing + global readout values.
+    void setBandTable(const Gravitas::BandTable& table);
+    void setGlobal(float grDb, float mix01);
+
     void paint(juce::Graphics&) override;
     void mouseUp(const juce::MouseEvent&) override;
 
@@ -23,6 +27,8 @@ private:
 
     GravitasLookAndFeel& lnf;
     int selected { 2 };
+    Gravitas::BandTable table { Gravitas::bands() };
+    float globalGr { -4.8f }, globalMix { 0.62f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BandReadoutStrip)
 };

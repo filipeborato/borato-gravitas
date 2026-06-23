@@ -11,6 +11,19 @@ void BandReadoutStrip::setSelectedBand(int index)
     repaint();
 }
 
+void BandReadoutStrip::setBandTable(const Gravitas::BandTable& t)
+{
+    table = t;
+    repaint();
+}
+
+void BandReadoutStrip::setGlobal(float grDb, float mix01)
+{
+    globalGr = grDb;
+    globalMix = mix01;
+    repaint();
+}
+
 juce::Rectangle<float> BandReadoutStrip::cellBounds(int index) const
 {
     auto r = getLocalBounds().toFloat().reduced(2.0f, 3.0f);
@@ -42,8 +55,8 @@ void BandReadoutStrip::paint(juce::Graphics& g)
         const bool sel = (i == selected);
         const auto accent = isMaster ? GravitasColours::amber() : bandColour(i);
 
-        const float grDb  = isMaster ? -4.8f : bands()[(size_t) i].grDb;
-        const float mix   = isMaster ? 0.62f : bands()[(size_t) i].mix;
+        const float grDb  = isMaster ? globalGr  : table[(size_t) i].grDb;
+        const float mix   = isMaster ? globalMix : table[(size_t) i].mix;
 
         auto r = cellBounds(i);
 

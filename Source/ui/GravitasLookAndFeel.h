@@ -33,6 +33,10 @@ namespace GravitasColours
     inline juce::Colour amber()      { return juce::Colour::fromRGB(0xf5, 0xa6, 0x23); }
     inline juce::Colour amberBright(){ return juce::Colour::fromRGB(0xff, 0xc4, 0x4d); }
     inline juce::Colour dryLine()    { return juce::Colour::fromRGB(0xc9, 0x97, 0x3e); }
+
+    // Meter segments
+    inline juce::Colour meterIdle()  { return juce::Colour::fromRGB(0x35, 0x40, 0x4c); }
+    inline juce::Colour meterLow()   { return juce::Colour::fromRGB(0x2c, 0x35, 0x40); }
 }
 
 class GravitasLookAndFeel final : public juce::LookAndFeel_V4
@@ -55,4 +59,8 @@ public:
     // Stroke a path with an even dash pattern.
     static void strokeDashed(juce::Graphics&, const juce::Path& src, float thickness,
                              float on, float off);
+
+    void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height,
+                          float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
+                          juce::Slider&) override;
 };

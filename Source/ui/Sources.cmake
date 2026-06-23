@@ -15,4 +15,17 @@ set(GRAVITAS_UI_SOURCES
     Source/ui/BandReadoutStrip.h
     Source/ui/HeaderBarComponent.cpp
     Source/ui/HeaderBarComponent.h
+    Source/ui/GravitasKnob.cpp
+    Source/ui/GravitasKnob.h
+    Source/ui/KnobRow.cpp
+    Source/ui/KnobRow.h
+    Source/ui/MeterComponent.cpp
+    Source/ui/MeterComponent.h
+    Source/ui/ChoiceSelector.cpp
+    Source/ui/ChoiceSelector.h
+    Source/ui/SidechainPanel.cpp
+    Source/ui/SidechainPanel.h
+    Source/ui/BandLinkPanel.cpp
+    Source/ui/BandLinkPanel.h
+    Source/ui/FooterComponent.h
 )

@@ -1,4 +1,5 @@
 #include "TransferCurveComponent.h"
+#include "../PluginParameters.h"
 
 using namespace Gravitas;
 
@@ -6,6 +7,7 @@ namespace
 {
     // Design reference width; gutters / fonts scale from this.
     constexpr float refW = 1000.0f;
+    constexpr float handleR = 7.0f; // px hit radius at refW scale (scaled below)
 
     juce::String formatDb(float db, int decimals = 0)
     {
@@ -17,9 +19,13 @@ namespace
     }
 }
 
-TransferCurveComponent::TransferCurveComponent(GravitasLookAndFeel& l) : lnf(l)
+TransferCurveComponent::TransferCurveComponent(GravitasLookAndFeel& l,
+                                               juce::AudioProcessorValueTreeState& s)
+    : lnf(l), apvts(s)
 {
-    setInterceptsMouseClicks(false, false);
+    // Accept mouse events so the threshold handle can be dragged. Children
+    // (none) should not steal clicks.
+    setInterceptsMouseClicks(true, false);
 }
 
 void TransferCurveComponent::setSelectedBand(int bandIndex)
@@ -30,6 +36,15 @@ void TransferCurveComponent::setSelectedBand(int bandIndex)
     repaint();
 }
 
+void TransferCurveComponent::setBandTable(const BandTable& t)
+{
+    table = t;
+    repaint();
+}
+
+// ----------------------------------------------------------------------------
+//  Coordinate helpers
+// ----------------------------------------------------------------------------
 juce::Rectangle<float> TransferCurveComponent::plotArea() const
 {
     const float s = (float) getWidth() / refW;
@@ -50,6 +65,31 @@ float TransferCurveComponent::dbToY(float db, juce::Rectangle<float> plot) const
     return plot.getBottom() - (db - dbMin) / (dbMax - dbMin) * plot.getHeight();
 }
 
+float TransferCurveComponent::xToDb(float x, juce::Rectangle<float> plot) const
+{
+    return dbMin + (x - plot.getX()) / plot.getWidth() * (dbMax - dbMin);
+}
+
+float TransferCurveComponent::yToDb(float y, juce::Rectangle<float> plot) const
+{
+    return dbMin + (plot.getBottom() - y) / plot.getHeight() * (dbMax - dbMin);
+}
+
+juce::Point<float> TransferCurveComponent::thresholdHandle(juce::Rectangle<float> plot, int index) const
+{
+    const auto& b = table[(size_t) index];
+    return { dbToX(b.thresholdDb, plot), dbToY(wetDb(b.thresholdDb, b), plot) };
+}
+
+bool TransferCurveComponent::overHandle(juce::Point<float> p) const
+{
+    if (selectedBand < 0 || selectedBand >= numBands)
+        return false;
+    const float s = (float) getWidth() / refW;
+    const auto h = thresholdHandle(plotArea(), selectedBand);
+    return h.getDistanceFrom(p) <= handleR * 2.2f * s;
+}
+
 juce::Path TransferCurveComponent::curvePath(juce::Rectangle<float> plot,
                                              const std::function<float(float)>& fn) const
 {
@@ -66,11 +106,13 @@ juce::Path TransferCurveComponent::curvePath(juce::Rectangle<float> plot,
     return p;
 }
 
+// ----------------------------------------------------------------------------
+//  Drawing
+// ----------------------------------------------------------------------------
 void TransferCurveComponent::drawGrid(juce::Graphics& g, juce::Rectangle<float> plot) const
 {
     const float s = (float) getWidth() / refW;
 
-    // Plot well.
     GravitasLookAndFeel::fillVerticalGradient(g, plot, GravitasColours::plotTop(),
                                               GravitasColours::plotBottom());
 
@@ -94,7 +136,6 @@ void TransferCurveComponent::drawGrid(juce::Graphics& g, juce::Rectangle<float> 
         g.fillRect(juce::Rectangle<float>(plot.getX(), y - lw * 0.5f, plot.getWidth(), lw));
     }
 
-    // Plot frame.
     g.setColour(GravitasColours::border());
     g.drawRect(plot, 1.2f * s);
 }
@@ -106,20 +147,17 @@ void TransferCurveComponent::drawAxisLabels(juce::Graphics& g, juce::Rectangle<f
 
     for (int db = -60; db <= 12; db += 12)
     {
-        // Y tick (output) — left gutter, right-aligned to the plot edge.
         const float y = dbToY((float) db, plot);
         GravitasLookAndFeel::drawTrackedText(g, formatDb((float) db),
             juce::Rectangle<float>(plot.getX() - 50.0f * s, y - tick, 44.0f * s, tick * 2.0f),
             GravitasColours::textDim(), tick, 0.0f, juce::Justification::centredRight);
 
-        // X tick (input) — bottom gutter.
         const float x = dbToX((float) db, plot);
         GravitasLookAndFeel::drawTrackedText(g, formatDb((float) db),
             juce::Rectangle<float>(x - 24.0f * s, plot.getBottom() + 4.0f * s, 48.0f * s, tick * 1.6f),
             GravitasColours::textDim(), tick, 0.0f, juce::Justification::centred);
     }
 
-    // Axis titles.
     GravitasLookAndFeel::drawTrackedText(g, "OUTPUT LEVEL (dB)",
         juce::Rectangle<float>(plot.getX() + 8.0f * s, plot.getY() + 6.0f * s, 220.0f * s, 16.0f * s),
         GravitasColours::textFaint(), 10.5f * s, 2.0f * s, juce::Justification::centredLeft);
@@ -147,11 +185,9 @@ void TransferCurveComponent::drawBand(juce::Graphics& g, juce::Rectangle<float> 
                                       int index, bool selected, bool masterView) const
 {
     const float s = (float) getWidth() / refW;
-    const auto& b = bands()[(size_t) index];
+    const auto& b = table[(size_t) index];
     const auto colour = bandColour(index);
 
-    // Three emphasis tiers: focused band, the all-equal MASTER view, and the
-    // dimmed "background" bands behind a focused one.
     const float fillAlpha   = selected ? 0.26f : (masterView ? 0.085f : 0.06f);
     const float wetAlpha    = selected ? 1.00f : (masterView ? 0.80f  : 0.40f);
     const float blendAlpha  = selected ? 0.85f : (masterView ? 0.55f  : 0.28f);
@@ -165,12 +201,12 @@ void TransferCurveComponent::drawBand(juce::Graphics& g, juce::Rectangle<float> 
         juce::Path region;
         constexpr int steps = 200;
         region.startNewSubPath(dbToX(dbMin, plot), dbToY(dbMin, plot));
-        for (int i = 0; i <= steps; ++i) // dry edge, left -> right
+        for (int i = 0; i <= steps; ++i)
         {
             const float in = dbMin + (dbMax - dbMin) * (float) i / (float) steps;
             region.lineTo(dbToX(in, plot), dbToY(in, plot));
         }
-        for (int i = steps; i >= 0; --i) // wet edge, right -> left
+        for (int i = steps; i >= 0; --i)
         {
             const float in = dbMin + (dbMax - dbMin) * (float) i / (float) steps;
             region.lineTo(dbToX(in, plot), dbToY(wetDb(in, b), plot));
@@ -191,8 +227,11 @@ void TransferCurveComponent::drawBand(juce::Graphics& g, juce::Rectangle<float> 
         g.setColour(colour.withAlpha(selected ? 0.55f : 0.22f));
         GravitasLookAndFeel::strokeDashed(g, thr, 1.1f * s, 2.5f * s, 3.0f * s);
 
-        g.setColour(colour.withAlpha(selected ? 0.9f : 0.4f));
-        g.fillEllipse(tx - 2.6f * s, ty - 2.6f * s, 5.2f * s, 5.2f * s);
+        if (! selected)
+        {
+            g.setColour(colour.withAlpha(0.4f));
+            g.fillEllipse(tx - 2.6f * s, ty - 2.6f * s, 5.2f * s, 5.2f * s);
+        }
     }
 
     // --- Parallel blend (mix) curve: dotted. ---
@@ -225,11 +264,9 @@ void TransferCurveComponent::drawLegend(juce::Graphics& g, juce::Rectangle<float
     const float swW = 26.0f * s;
     const float pad = 12.0f * s;
 
-    // Sits below the OUTPUT-LEVEL axis title so the two never overlap.
     auto box = juce::Rectangle<float>(plot.getX() + pad, plot.getY() + 28.0f * s,
                                       188.0f * s, rowH * 4.0f + 12.0f * s);
 
-    // Panel behind the legend.
     g.setColour(GravitasColours::panelBg().withAlpha(0.78f));
     g.fillRoundedRectangle(box, 4.0f * s);
     g.setColour(GravitasColours::border().withAlpha(0.7f));
@@ -240,10 +277,10 @@ void TransferCurveComponent::drawLegend(juce::Graphics& g, juce::Rectangle<float
 
     struct Entry { juce::String label; int style; juce::Colour col; };
     const Entry entries[] = {
-        { "Dry / Reference",       0, GravitasColours::dryLine() },     // dashed
-        { "Compressed (Wet)",      1, accent },                         // solid
-        { "Parallel Blend (Mix)",  2, accent.brighter(0.3f) },          // dotted
-        { "Gain Reduction",        3, accent }                          // fill swatch
+        { "Dry / Reference",       0, GravitasColours::dryLine() },
+        { "Compressed (Wet)",      1, accent },
+        { "Parallel Blend (Mix)",  2, accent.brighter(0.3f) },
+        { "Gain Reduction",        3, accent }
     };
 
     for (const auto& e : entries)
@@ -285,7 +322,6 @@ void TransferCurveComponent::paint(juce::Graphics& g)
     drawGrid(g, plot);
     drawDryReference(g, plot);
 
-    // Back bands first, selected band lifted to the front.
     for (int i = 0; i < numBands; ++i)
         if (master || i != selectedBand)
             drawBand(g, plot, i, false, master);
@@ -293,32 +329,104 @@ void TransferCurveComponent::paint(juce::Graphics& g)
     if (! master && selectedBand >= 0 && selectedBand < numBands)
         drawBand(g, plot, selectedBand, true, false);
 
-    // Operating-point node + threshold readout for the focused band.
+    // Draggable threshold handle + readout for the focused band.
     if (! master && selectedBand >= 0 && selectedBand < numBands)
     {
         juce::Graphics::ScopedSaveState clip(g);
         g.reduceClipRegion(plot.toNearestInt());
 
-        const auto& b = bands()[(size_t) selectedBand];
+        const auto& b = table[(size_t) selectedBand];
         const auto colour = bandColour(selectedBand);
-        const float opIn = -6.0f;
-        const float opOut = parallelBlendDb(opIn, b);
-        const juce::Point<float> node { dbToX(opIn, plot), dbToY(opOut, plot) };
+        const auto node = thresholdHandle(plot, selectedBand);
+        const float glow = (dragging || hovering) ? 12.0f : 9.0f;
 
-        g.setColour(colour.withAlpha(0.22f));
-        g.fillEllipse(node.x - 9.0f * s, node.y - 9.0f * s, 18.0f * s, 18.0f * s);
+        g.setColour(colour.withAlpha((dragging || hovering) ? 0.35f : 0.22f));
+        g.fillEllipse(node.x - glow * s, node.y - glow * s, glow * 2.0f * s, glow * 2.0f * s);
         g.setColour(GravitasColours::textBright());
         g.fillEllipse(node.x - 4.5f * s, node.y - 4.5f * s, 9.0f * s, 9.0f * s);
         g.setColour(colour);
         g.drawEllipse(node.x - 5.5f * s, node.y - 5.5f * s, 11.0f * s, 11.0f * s, 2.0f * s);
 
-        // Threshold label near the bottom axis.
-        GravitasLookAndFeel::drawTrackedText(g, "THR " + formatDb(b.thresholdDb, 1) + " dB",
-            juce::Rectangle<float>(dbToX(b.thresholdDb, plot) - 48.0f * s,
-                                   plot.getBottom() - 20.0f * s, 96.0f * s, 14.0f * s),
+        GravitasLookAndFeel::drawTrackedText(g,
+            "THR " + formatDb(b.thresholdDb, 1) + " dB   " + juce::String(b.ratio, 1) + ":1",
+            juce::Rectangle<float>(dbToX(b.thresholdDb, plot) - 70.0f * s,
+                                   plot.getBottom() - 20.0f * s, 140.0f * s, 14.0f * s),
             colour.brighter(0.2f), 10.0f * s, 0.5f * s, juce::Justification::centred);
     }
 
     drawAxisLabels(g, plot);
     drawLegend(g, plot);
+}
+
+// ----------------------------------------------------------------------------
+//  Interaction — drag the selected band's threshold handle.
+//    horizontal -> threshold (dB), vertical -> ratio (:1)
+// ----------------------------------------------------------------------------
+void TransferCurveComponent::setBandParam(const char* paramId, float value)
+{
+    if (auto* p = apvts.getParameter(paramId))
+    {
+        const auto norm = p->getNormalisableRange().convertTo0to1(value);
+        p->setValueNotifyingHost(norm);
+    }
+}
+
+void TransferCurveComponent::mouseMove(const juce::MouseEvent& e)
+{
+    const bool over = overHandle(e.position);
+    if (over != hovering)
+    {
+        hovering = over;
+        setMouseCursor(over ? juce::MouseCursor::DraggingHandCursor
+                            : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+}
+
+void TransferCurveComponent::mouseDown(const juce::MouseEvent& e)
+{
+    if (selectedBand < 0 || selectedBand >= numBands)
+        return;
+    if (! overHandle(e.position))
+        return;
+
+    dragging = true;
+    gestureActive = true;
+    const auto& ids = GravitasParams::bandIds[(size_t) selectedBand];
+    if (auto* tp = apvts.getParameter(ids.threshold)) tp->beginChangeGesture();
+    if (auto* rp = apvts.getParameter(ids.ratio))     rp->beginChangeGesture();
+    repaint();
+}
+
+void TransferCurveComponent::mouseDrag(const juce::MouseEvent& e)
+{
+    if (! dragging || selectedBand < 0 || selectedBand >= numBands)
+        return;
+
+    const auto plot = plotArea();
+    const auto& ids = GravitasParams::bandIds[(size_t) selectedBand];
+
+    // Horizontal -> threshold (clamped to plot range, param clamps to its own).
+    const float thr = juce::jlimit(-60.0f, 0.0f, xToDb(e.position.x, plot));
+    setBandParam(ids.threshold, thr);
+
+    // Vertical drag -> ratio. Lower the handle = more compression = higher
+    // ratio. Map the vertical pixel travel onto the 1..20 ratio range.
+    const float yNorm = juce::jlimit(0.0f, 1.0f,
+        (e.position.y - plot.getY()) / juce::jmax(1.0f, plot.getHeight()));
+    const float ratio = juce::jmap(yNorm, 1.0f, 20.0f); // top = soft, bottom = hard
+    setBandParam(ids.ratio, juce::jlimit(1.0f, 20.0f, ratio));
+}
+
+void TransferCurveComponent::mouseUp(const juce::MouseEvent&)
+{
+    if (gestureActive && selectedBand >= 0 && selectedBand < numBands)
+    {
+        const auto& ids = GravitasParams::bandIds[(size_t) selectedBand];
+        if (auto* tp = apvts.getParameter(ids.threshold)) tp->endChangeGesture();
+        if (auto* rp = apvts.getParameter(ids.ratio))     rp->endChangeGesture();
+    }
+    dragging = false;
+    gestureActive = false;
+    repaint();
 }

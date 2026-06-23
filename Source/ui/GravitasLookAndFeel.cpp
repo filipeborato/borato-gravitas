@@ -68,3 +68,58 @@ void GravitasLookAndFeel::strokeDashed(juce::Graphics& g, const juce::Path& src,
         .createDashedStroke(dst, src, dashes, 2);
     g.fillPath(dst);
 }
+
+void GravitasLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
+                                           float sliderPos, float rotaryStartAngle,
+                                           float rotaryEndAngle, juce::Slider& slider)
+{
+    auto bounds = juce::Rectangle<int>(x, y, width, height).toFloat().reduced(2.0f);
+    const float radius = juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.5f;
+    const float cx = bounds.getCentreX();
+    const float cy = bounds.getCentreY();
+    const float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
+
+    const bool enabled = slider.isEnabled();
+    auto accent = slider.findColour(juce::Slider::rotarySliderFillColourId);
+    if (! enabled) accent = GravitasColours::textFaint();
+
+    const float ringR  = radius - 1.5f;
+    const float trackR = ringR - 3.0f;
+    const float lineW  = juce::jmax(2.0f, radius * 0.16f);
+
+    // Knob body — dark dished disc with subtle gradient.
+    const float bodyR = trackR - 4.0f;
+    {
+        juce::ColourGradient grad(GravitasColours::faceTop().brighter(0.10f), cx, cy - bodyR,
+                                  GravitasColours::faceBottom(),              cx, cy + bodyR, false);
+        g.setGradientFill(grad);
+        g.fillEllipse(cx - bodyR, cy - bodyR, bodyR * 2.0f, bodyR * 2.0f);
+        g.setColour(GravitasColours::border());
+        g.drawEllipse(cx - bodyR, cy - bodyR, bodyR * 2.0f, bodyR * 2.0f, 1.0f);
+    }
+
+    // Track arc (idle).
+    juce::Path track;
+    track.addCentredArc(cx, cy, trackR, trackR, 0.0f, rotaryStartAngle, rotaryEndAngle, true);
+    g.setColour(GravitasColours::gridMajor().withAlpha(enabled ? 1.0f : 0.5f));
+    g.strokePath(track, juce::PathStrokeType(lineW, juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded));
+
+    // Value arc (accent).
+    if (sliderPos > 0.001f)
+    {
+        juce::Path val;
+        val.addCentredArc(cx, cy, trackR, trackR, 0.0f, rotaryStartAngle, angle, true);
+        g.setColour(accent.withAlpha(enabled ? 1.0f : 0.45f));
+        g.strokePath(val, juce::PathStrokeType(lineW, juce::PathStrokeType::curved,
+                                               juce::PathStrokeType::rounded));
+    }
+
+    // Pointer.
+    juce::Point<float> tip(cx + std::cos(angle - juce::MathConstants<float>::halfPi) * (bodyR - 2.0f),
+                           cy + std::sin(angle - juce::MathConstants<float>::halfPi) * (bodyR - 2.0f));
+    juce::Point<float> base(cx + std::cos(angle - juce::MathConstants<float>::halfPi) * (bodyR * 0.35f),
+                            cy + std::sin(angle - juce::MathConstants<float>::halfPi) * (bodyR * 0.35f));
+    g.setColour(enabled ? accent.brighter(0.2f) : GravitasColours::textFaint());
+    g.drawLine({ base, tip }, juce::jmax(1.6f, radius * 0.10f));
+}

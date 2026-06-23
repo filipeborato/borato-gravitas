@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../PluginParameters.h"
 #include <array>
 #include <cmath>
 
@@ -11,9 +12,10 @@
 //  (tabs, curve, readout strip) reads the same band table and the same
 //  compressor transfer math so the picture is always internally consistent.
 //
-//  This first pass drives the visuals from a static table that reproduces the
-//  reference mock. When the DSP is wired up, these fields become live readouts
-//  pulled from the processor — the drawing code does not need to change.
+//  The visual band table (colours, names) is static. The dynamic voicing
+//  (threshold / ratio / knee / mix / GR) is pulled live from the APVTS via
+//  bandsFromState(); a static default snapshot mirrors the reference mock and
+//  is used before any processor is available.
 // ============================================================================
 
 namespace Gravitas
@@ -37,11 +39,26 @@ namespace Gravitas
         float        grDb;        // displayed gain reduction (<= 0)
     };
 
-    // Colours follow the brief: LOW amber, LOW-MID cyan, HIGH-MID purple,
-    // HIGH light-gold. Values/readouts mirror assets/mock.png.
-    inline const std::array<BandInfo, numBands>& bands()
+    // Static band identity (name + colour). Colours follow the brief:
+    // LOW amber, LOW-MID cyan, HIGH-MID purple, HIGH light-gold.
+    struct BandIdentity { const char* name; juce::uint32 colour; };
+    inline const std::array<BandIdentity, numBands>& bandIdentities()
     {
-        static const std::array<BandInfo, numBands> table { {
+        static const std::array<BandIdentity, numBands> table { {
+            { "LOW",      0xFFF5A623 },
+            { "LOW-MID",  0xFF35C6C0 },
+            { "HIGH-MID", 0xFFB07CE0 },
+            { "HIGH",     0xFFE8C75A },
+        } };
+        return table;
+    }
+
+    using BandTable = std::array<BandInfo, numBands>;
+
+    // Default voicing snapshot, mirroring assets/mock.png. Used before audio.
+    inline const BandTable& bands()
+    {
+        static const BandTable table { {
             { "LOW",      0xFFF5A623, -24.0f, 3.4f, 9.0f, 0.68f, -5.6f },
             { "LOW-MID",  0xFF35C6C0, -18.0f, 2.6f, 7.0f, 0.54f, -4.1f },
             { "HIGH-MID", 0xFFB07CE0, -12.0f, 2.9f, 8.0f, 0.49f, -3.7f },
@@ -50,18 +67,51 @@ namespace Gravitas
         return table;
     }
 
+    // Build a live band table from the parameter state. Threshold / ratio /
+    // knee / mix are read from the APVTS; grDb is supplied separately (from the
+    // meter bridge) by the caller and defaults to 0.
+    inline BandTable bandsFromState(const juce::AudioProcessorValueTreeState& apvts,
+                                    const float* bandGrDb = nullptr)
+    {
+        BandTable t {};
+        for (int i = 0; i < numBands; ++i)
+        {
+            const auto& ids = GravitasParams::bandIds[(size_t) i];
+            const auto& id  = bandIdentities()[(size_t) i];
+
+            auto get = [&apvts](const char* pid, float fallback)
+            {
+                if (auto* p = apvts.getRawParameterValue(pid))
+                    return p->load();
+                return fallback;
+            };
+
+            const auto& def = GravitasParams::bandDefaults[(size_t) i];
+            // The 'mix' parameter is stored 0..100 (%); BandInfo.mix is 0..1.
+            t[(size_t) i] = BandInfo {
+                id.name, id.colour,
+                get(ids.threshold, def.thresholdDb),
+                get(ids.ratio,     def.ratio),
+                get(ids.knee,      def.kneeDb),
+                get(ids.mix,       def.mix * 100.0f) * 0.01f,
+                bandGrDb != nullptr ? bandGrDb[i] : 0.0f
+            };
+        }
+        return t;
+    }
+
     inline juce::Colour bandColour(int index)
     {
         if (index < 0 || index >= numBands)
             return juce::Colour(0xFFF5A623); // master / fallback = amber
-        return juce::Colour(bands()[(size_t) index].colour);
+        return juce::Colour(bandIdentities()[(size_t) index].colour);
     }
 
     inline juce::String bandName(int index)
     {
         if (index == masterIndex) return "MASTER";
         if (index < 0 || index >= numBands) return "MASTER";
-        return bands()[(size_t) index].name;
+        return bandIdentities()[(size_t) index].name;
     }
 
     // ------------------------------------------------------------------------
