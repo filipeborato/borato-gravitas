@@ -1,0 +1,1 @@
+- [Borato Gravitas Project](project_gravitas.md) — DSP engine architecture, file ownership, mode/matter behaviours, build commands

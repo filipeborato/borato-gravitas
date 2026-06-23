@@ -9,7 +9,10 @@ BoratoGravitasAudioProcessor::BoratoGravitasAudioProcessor()
 {
 }
 
-void BoratoGravitasAudioProcessor::prepareToPlay(double, int) {}
+void BoratoGravitasAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
+{
+    engine.prepare(sampleRate, samplesPerBlock);
+}
 
 bool BoratoGravitasAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
@@ -26,7 +29,7 @@ void BoratoGravitasAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
         buffer.clear(ch, 0, buffer.getNumSamples());
 
-    // Transparent pass-through for this UI-focused milestone.
+    engine.process(buffer, apvts, meterState);
 }
 
 juce::AudioProcessorEditor* BoratoGravitasAudioProcessor::createEditor()

@@ -4,5 +4,14 @@
 #  The GUI workstream must not edit this file. CMakeLists.txt includes it.
 # ============================================================================
 set(GRAVITAS_DSP_SOURCES
-    # e.g. Source/dsp/Crossover.cpp  Source/dsp/Crossover.h
+    Source/dsp/Crossover.h
+    Source/dsp/Crossover.cpp
+    Source/dsp/SidechainProcessor.h
+    Source/dsp/SidechainProcessor.cpp
+    Source/dsp/BandCompressor.h
+    Source/dsp/BandCompressor.cpp
+    Source/dsp/MatterStage.h
+    Source/dsp/MatterStage.cpp
+    Source/dsp/GravitasEngine.h
+    Source/dsp/GravitasEngine.cpp
 )

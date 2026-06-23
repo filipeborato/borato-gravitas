@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "PluginParameters.h"
 #include "MeterState.h"
+#include "dsp/GravitasEngine.h"
 
 // Processor shell. The DSP engine (multiband split -> per-band parallel
 // compressor -> Matter stage -> recombination -> makeup/output) hangs off the
@@ -45,6 +46,7 @@ public:
 
 private:
     GravitasMeterState meterState;
+    GravitasEngine     engine;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BoratoGravitasAudioProcessor)
 };
