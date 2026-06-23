@@ -18,3 +18,9 @@ JuceLibraryCode/
 # Local agent / tooling scratch
 .claude/
 ui_shot.png
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
