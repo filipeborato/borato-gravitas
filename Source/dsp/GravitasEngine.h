@@ -76,17 +76,31 @@ private:
     struct Smoother
     {
         float current { 0.f };
-        float coeff   { 0.f };
+        float coeff   { 0.f };   // per-sample pole (= exp(-1/(sr*T)))
 
         void prepare (double sr, float timeSec = 0.005f)
         {
             coeff = std::exp (-1.0f / static_cast<float> (sr * static_cast<double> (timeSec)));
         }
+
+        // Single-sample step — use inside per-sample loops.
         float process (float target) noexcept
         {
             current = coeff * current + (1.f - coeff) * target;
             return current;
         }
+
+        // Block-rate step: advances the smoother by exactly `numSamples` samples
+        // in one call, so convergence time is wall-clock-correct regardless of
+        // block size.  coeff^N is computed with std::pow (cheap, called once per
+        // block per smoother — not in the inner sample loop).
+        float processBlock (float target, int numSamples) noexcept
+        {
+            const float c = std::pow (coeff, static_cast<float> (numSamples));
+            current = c * current + (1.f - c) * target;
+            return current;
+        }
+
         void reset (float v) noexcept { current = v; }
     };
 
@@ -145,8 +159,8 @@ private:
                        SidechainProcessor::DetectorMode detectorMode,
                        bool  scListen);
 
-    // Reads all per-band params into their smoothers and pushes to DSP modules.
-    void updateBandParams (juce::AudioProcessorValueTreeState& apvts, int band);
+    // Reads all per-band params into their smoothers (block-rate step) and pushes to DSP modules.
+    void updateBandParams (juce::AudioProcessorValueTreeState& apvts, int band, int numSamples);
 
     // Cached raw param pointers (set in prepare, stable for lifetime).
     std::atomic<float>* pInputTrim   { nullptr };

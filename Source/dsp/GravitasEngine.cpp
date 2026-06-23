@@ -179,12 +179,12 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
         return;
     }
 
-    // ---- Global param smoothing (one tick per block — adequate for block-rate) ----
-    float inputTrimDb  = inputTrimSm.process (*pInputTrim);
-    float globalMixPct = globalMixSm.process (*pGlobalMix);
-    float outputDb     = outputSm.process    (*pOutput);
-    float scHpfHz      = scHpfSm.process     (*pScHpf);
-    float scTiltDb     = scTiltSm.process     (*pScTilt);
+    // ---- Global param smoothing (block-rate: advance by numSamples per call) ----
+    float inputTrimDb  = inputTrimSm.processBlock (*pInputTrim, numSamples);
+    float globalMixPct = globalMixSm.processBlock (*pGlobalMix, numSamples);
+    float outputDb     = outputSm.processBlock    (*pOutput,    numSamples);
+    float scHpfHz      = scHpfSm.processBlock     (*pScHpf,     numSamples);
+    float scTiltDb     = scTiltSm.processBlock     (*pScTilt,    numSamples);
 
     float inputTrimLin = juce::Decibels::decibelsToGain (inputTrimDb);
     float globalMixLin = globalMixPct * 0.01f;
@@ -194,12 +194,17 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
     crossover.setFrequencies (*pXover1, *pXover2, *pXover3);
 
     // ---- Update sidechain params ----
+    // The detector HPF must never reach above a band's own lower edge, or it
+    // guts that band's signal from its own detector (e.g. the default 120 Hz
+    // HPF would erase the LOW band, which lives below the first crossover, so
+    // LOW could never self-detect or compress). Clamp per band to its low edge.
+    const float bandLowEdge[kNumBands] = { 20.0f, *pXover1, *pXover2, *pXover3 };
     auto detectorMode = static_cast<SidechainProcessor::DetectorMode> (detIdx);
-    for (auto& band : bands)
+    for (int b = 0; b < kNumBands; ++b)
     {
-        band.sc.setHpfFreq  (scHpfHz);
-        band.sc.setTilt     (scTiltDb);
-        band.sc.setDetector (detectorMode);
+        bands[(size_t) b].sc.setHpfFreq  (juce::jmin (scHpfHz, bandLowEdge[b]));
+        bands[(size_t) b].sc.setTilt     (scTiltDb);
+        bands[(size_t) b].sc.setDetector (detectorMode);
     }
 
     // ---- Update mode/matter for all bands ----
@@ -216,9 +221,9 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
     std::array<float, kNumBands> bandMixLin {};
     for (int b = 0; b < kNumBands; ++b)
     {
-        updateBandParams (apvts, b);
+        updateBandParams (apvts, b, numSamples);
         bandOn [(size_t) b] = (*bandPtrs[(size_t) b].on > 0.5f);
-        bandMixLin[(size_t) b] = bandSm[(size_t) b].mix.process (*bandPtrs[(size_t) b].mix) * 0.01f;
+        bandMixLin[(size_t) b] = bandSm[(size_t) b].mix.processBlock (*bandPtrs[(size_t) b].mix, numSamples) * 0.01f;
     }
 
     // ---- Measure input levels ----
@@ -458,17 +463,17 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
 }
 
 // ============================================================================
-void GravitasEngine::updateBandParams (juce::AudioProcessorValueTreeState& /*apvts*/, int b)
+void GravitasEngine::updateBandParams (juce::AudioProcessorValueTreeState& /*apvts*/, int b, int numSamples)
 {
     auto  idx  = static_cast<size_t> (b);
     auto& sm   = bandSm[idx];
     auto& ptrs = bandPtrs[idx];
     auto& comp = bands[idx].comp;
 
-    comp.setThreshold (sm.threshold.process (*ptrs.threshold));
-    comp.setRatio     (sm.ratio.process     (*ptrs.ratio));
-    comp.setKnee      (sm.knee.process      (*ptrs.knee));
-    comp.setAttack    (sm.attack.process    (*ptrs.attack));
-    comp.setRelease   (sm.release.process   (*ptrs.release));
-    comp.setMakeup    (sm.makeup.process    (*ptrs.makeup));
+    comp.setThreshold (sm.threshold.processBlock (*ptrs.threshold, numSamples));
+    comp.setRatio     (sm.ratio.processBlock     (*ptrs.ratio,     numSamples));
+    comp.setKnee      (sm.knee.processBlock      (*ptrs.knee,      numSamples));
+    comp.setAttack    (sm.attack.processBlock    (*ptrs.attack,    numSamples));
+    comp.setRelease   (sm.release.processBlock   (*ptrs.release,   numSamples));
+    comp.setMakeup    (sm.makeup.processBlock    (*ptrs.makeup,    numSamples));
 }

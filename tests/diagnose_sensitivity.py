@@ -30,14 +30,18 @@ def rms_db(a, skip=0.5):
 
 
 def neutral(p):
+    # A *compressing* baseline: thresholds low enough that every band is over
+    # threshold, so ratio / mix / global_mix actually have something to act on.
+    # sc_hpf at minimum so the detector isn't gutted for any band.
     p.input_db = 0.0; p.output_db = 0.0; p.global_mix = 100.0
     p.bypass = False; p.sc_listen = False
+    p.sc_hpf_hz = 20.0
     for b in ("low", "low_mid", "high_mid", "high"):
         setattr(p, f"{b}_on", True)
         setattr(p, f"{b}_mix", 100.0)
         setattr(p, f"{b}_makeup_db", 0.0)
-        setattr(p, f"{b}_ratio", 4.0)
-        setattr(p, f"{b}_threshold_db", -18.0)
+        setattr(p, f"{b}_ratio", 8.0)
+        setattr(p, f"{b}_threshold_db", -40.0)
         setattr(p, f"{b}_knee_db", 2.0)
     try:
         p.mode = "Clean"; p.matter = "Transparent"; p.detector = "RMS"

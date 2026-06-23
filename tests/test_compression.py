@@ -36,6 +36,17 @@ def noise(seconds=1.0, level_db=-6.0, seed=0):
     return np.vstack([x, x])  # stereo (2, n)
 
 
+def tone(freq, seconds=1.0, level_db=-6.0):
+    n = int(SR * seconds)
+    t = np.arange(n) / SR
+    x = (np.sin(2 * np.pi * freq * t) * (10 ** (level_db / 20.0))).astype(np.float32)
+    return np.vstack([x, x])
+
+
+# A representative frequency inside each band (default crossovers 120/800/5000 Hz).
+BAND_FREQ = {"low": 60.0, "low_mid": 350.0, "high_mid": 2000.0, "high": 9000.0}
+
+
 def rms_db(audio, skip=0.5):
     """RMS in dBFS of the steady-state tail (skip first `skip` fraction)."""
     n = audio.shape[-1]
@@ -122,22 +133,23 @@ def test_threshold_sweep_monotonic():
 
 
 def test_single_band_threshold_affects_output():
-    """Each band's own threshold must change the output (knob-equivalent)."""
-    base_tone = {}
-    deltas = {}
-    for b in BANDS:
+    """Each band's own threshold must change the output for a tone in that band.
+
+    A broadband signal can't isolate a band (the louder bands mask it), so we
+    drive each band with a sine inside its range and measure that tone.
+    """
+    for b, freq in BAND_FREQ.items():
+        sig = tone(freq)
+
         p = fresh_plugin()
         neutral(p)
-        # Start fully open, ratio high so threshold is the only variable.
-        set_all_bands(p, threshold=0.0, ratio=12.0, mix=100.0)
-        y0 = p(noise(), SR)
-        base_tone[b] = rms_db(y0)
+        set_all_bands(p, threshold=0.0, ratio=12.0, mix=100.0)  # open: no GR
+        base = rms_db(p(sig, SR))
 
         p2 = fresh_plugin()
         neutral(p2)
         set_all_bands(p2, threshold=0.0, ratio=12.0, mix=100.0)
         setattr(p2, f"{b}_threshold_db", -45.0)  # only this band compresses
-        y1 = p2(noise(), SR)
-        deltas[b] = rms_db(y1) - base_tone[b]
-        print(f"\n[band {b}] threshold -45 changes output by {deltas[b]:+.2f} dB")
-        assert deltas[b] < -1.0, f"Band '{b}' threshold had no effect ({deltas[b]:+.2f} dB)"
+        delta = rms_db(p2(sig, SR)) - base
+        print(f"\n[band {b} @ {freq:.0f} Hz] threshold -45 changes output by {delta:+.2f} dB")
+        assert delta < -3.0, f"Band '{b}' threshold had no effect ({delta:+.2f} dB)"
