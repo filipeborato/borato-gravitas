@@ -45,10 +45,10 @@ private:
     static constexpr int kNumBands = GravitasParams::numBands;
 
     // ---- Oversampling ----
-    // Three Oversampling objects: index 0 = 2x, index 1 = 4x.
-    // Only one is active at a time. "Off" bypasses both.
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling2x;
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling4x;
+    // Independent OS objects per band: each band's filter state must not leak
+    // into adjacent bands, so we can't share a single object across 4 streams.
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, kNumBands> os2x;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, kNumBands> os4x;
 
     // ---- DSP modules ----
     Crossover crossover;
