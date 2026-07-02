@@ -42,6 +42,10 @@ public:
 
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
 
+    // Undo history for parameter edits (header UNDO button). Must be declared
+    // before apvts, which captures a pointer to it.
+    juce::UndoManager undoManager;
+
     juce::AudioProcessorValueTreeState apvts;
 
     // Factory + user preset flow (drives the header bar's preset widget).

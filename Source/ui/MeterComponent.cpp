@@ -3,16 +3,41 @@
 MeterComponent::MeterComponent(GravitasLookAndFeel& l, juce::String c)
     : lnf(l), caption(std::move(c)) {}
 
+bool MeterComponent::PeakHold::update(float levelDb, double nowMs, double dtMs)
+{
+    const float before = db;
+    if (levelDb >= db)
+    {
+        db          = levelDb;
+        holdUntilMs = nowMs + holdMs;
+    }
+    else if (nowMs > holdUntilMs)
+    {
+        db = juce::jmax(-100.0f, db - fallDbPerS * (float) (dtMs * 0.001));
+    }
+    return std::abs(db - before) > 0.05f;
+}
+
 void MeterComponent::setLevels(float dbL, float dbR)
 {
-    if (juce::approximatelyEqual(dbL, levelL) && juce::approximatelyEqual(dbR, levelR))
+    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    const double dtMs  = (lastUpdateMs > 0.0) ? nowMs - lastUpdateMs : 0.0;
+    lastUpdateMs = nowMs;
+
+    bool changed = peakL.update(dbL, nowMs, dtMs);
+    changed      = peakR.update(dbR, nowMs, dtMs) || changed;
+
+    if (! changed
+        && juce::approximatelyEqual(dbL, levelL)
+        && juce::approximatelyEqual(dbR, levelR))
         return;
     levelL = dbL;
     levelR = dbR;
     repaint();
 }
 
-void MeterComponent::drawColumn(juce::Graphics& g, juce::Rectangle<float> col, float dbLevel) const
+void MeterComponent::drawColumn(juce::Graphics& g, juce::Rectangle<float> col,
+                                float dbLevel, float peakDb) const
 {
     const float segGap = juce::jmax(1.0f, col.getHeight() / (float) segments * 0.18f);
     const float segH   = (col.getHeight() - segGap * (segments - 1)) / (float) segments;
@@ -38,6 +63,17 @@ void MeterComponent::drawColumn(juce::Graphics& g, juce::Rectangle<float> col, f
 
         g.setColour(c);
         g.fillRect(seg);
+    }
+
+    // Falling peak-hold tick.
+    if (peakDb > dbBot)
+    {
+        const float frac = juce::jlimit(0.0f, 1.0f, (peakDb - dbTop) / (dbBot - dbTop));
+        const float y    = col.getY() + frac * col.getHeight();
+        const float h    = juce::jmax(1.5f, segH * 0.45f);
+        g.setColour(peakDb > -3.0f ? GravitasColours::amberBright()
+                                   : GravitasColours::textBright().withAlpha(0.85f));
+        g.fillRect(juce::Rectangle<float>(col.getX(), y - h * 0.5f, col.getWidth(), h));
     }
 }
 
@@ -88,8 +124,8 @@ void MeterComponent::paint(juce::Graphics& g)
             GravitasColours::textDim(), 8.5f * s, 0.0f, juce::Justification::centredRight);
     }
 
-    drawColumn(g, colL, levelL);
-    drawColumn(g, colR, levelR);
+    drawColumn(g, colL, levelL, peakL.db);
+    drawColumn(g, colR, levelR, peakR.db);
 
     // L / R labels.
     GravitasLookAndFeel::drawTrackedText(g, "L",

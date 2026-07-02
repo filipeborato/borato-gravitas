@@ -180,6 +180,9 @@ bool PresetManager::loadUserPreset (const juce::String& name)
         return false;
 
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    // The old tree was discarded wholesale — stale undo actions would target it.
+    if (apvts.undoManager != nullptr)
+        apvts.undoManager->clearUndoHistory();
     setCurrentPresetName (name);
     return true;
 }
@@ -256,12 +259,39 @@ bool PresetManager::deleteUserPreset (const juce::String& name)
 }
 
 // ============================================================================
+//  A/B compare
+// ============================================================================
+void PresetManager::toggleAB()
+{
+    auto current = apvts.copyState();
+
+    // First use: the other slot starts as a copy of what we hear now.
+    if (! abSnapshot.isValid())
+        abSnapshot = current.createCopy();
+
+    apvts.replaceState (abSnapshot);
+    if (apvts.undoManager != nullptr)
+        apvts.undoManager->clearUndoHistory(); // stale actions target the swapped-out tree
+    abSnapshot = current;
+    slotB      = ! slotB;
+    sendChangeMessage();
+}
+
+void PresetManager::copyCurrentToOtherSlot()
+{
+    abSnapshot = apvts.copyState();
+    sendChangeMessage();
+}
+
+// ============================================================================
 void PresetManager::stateRestored()
 {
     // Name arrives inside the restored tree; just make sure it exists and
     // tell listeners to refresh their display.
     if (! apvts.state.hasProperty (kPresetNameProperty))
         apvts.state.setProperty (kPresetNameProperty, kDefaultPresetName, nullptr);
+    if (apvts.undoManager != nullptr)
+        apvts.undoManager->clearUndoHistory(); // session reload starts a fresh history
     sendChangeMessage();
 }
 

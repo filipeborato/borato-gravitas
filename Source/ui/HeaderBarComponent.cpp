@@ -3,8 +3,9 @@
 
 HeaderBarComponent::HeaderBarComponent(GravitasLookAndFeel& l,
                                        juce::AudioProcessorValueTreeState& s,
-                                       PresetManager& p)
-    : lnf(l), apvts(s), presets(p)
+                                       PresetManager& p,
+                                       juce::UndoManager& u)
+    : lnf(l), apvts(s), presets(p), undoManager(u)
 {
     auto styleGhost = [](juce::TextButton& b)
     {
@@ -30,8 +31,40 @@ HeaderBarComponent::HeaderBarComponent(GravitasLookAndFeel& l,
     prevPreset.onClick = [this] { presets.loadPrevious(); };
     nextPreset.onClick = [this] { presets.loadNext(); };
 
+    // A/B compare: click switches slot; Shift+click copies current -> other.
+    abButton.onClick = [this]
+    {
+        if (juce::ModifierKeys::getCurrentModifiers().isShiftDown())
+            presets.copyCurrentToOtherSlot();
+        else
+            presets.toggleAB();
+    };
+    abButton.setTooltip("Compare A/B - click to switch slots. "
+                        "Shift+click copies the current state to the other slot.");
+
+    // Undo history: click undoes, Shift+click redoes.
+    undoButton.onClick = [this]
+    {
+        if (juce::ModifierKeys::getCurrentModifiers().isShiftDown())
+            undoManager.redo();
+        else
+            undoManager.undo();
+    };
+    undoButton.setTooltip("Undo the last parameter change. Shift+click redoes.");
+    undoButton.setEnabled(false);
+
+    osButton.setTooltip("Oversampling: Off / 2x / 4x (click to cycle)");
+    bypassButton.setTooltip("Bypass all processing");
+
     presetName = presets.getCurrentPresetName();
     presets.addChangeListener(this);
+}
+
+void HeaderBarComponent::setUndoState(bool canUndo, bool canRedo)
+{
+    const bool enabled = canUndo || canRedo;
+    if (undoButton.isEnabled() != enabled)
+        undoButton.setEnabled(enabled);
 }
 
 HeaderBarComponent::~HeaderBarComponent()
@@ -42,6 +75,8 @@ HeaderBarComponent::~HeaderBarComponent()
 void HeaderBarComponent::changeListenerCallback(juce::ChangeBroadcaster*)
 {
     presetName = presets.getCurrentPresetName();
+    // Leading letter = active A/B slot.
+    abButton.setButtonText(presets.isSlotB() ? "B / A" : "A / B");
     repaint();
 }
 

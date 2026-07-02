@@ -63,4 +63,7 @@ public:
     void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height,
                           float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
                           juce::Slider&) override;
+
+    void drawTooltip(juce::Graphics&, const juce::String& text,
+                     int width, int height) override;
 };

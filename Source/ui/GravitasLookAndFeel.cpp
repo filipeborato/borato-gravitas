@@ -51,6 +51,21 @@ void GravitasLookAndFeel::drawTrackedText(juce::Graphics& g, const juce::String&
     }
 }
 
+void GravitasLookAndFeel::drawTooltip(juce::Graphics& g, const juce::String& text,
+                                      int width, int height)
+{
+    auto r = juce::Rectangle<float>(0.0f, 0.0f, (float) width, (float) height);
+    g.setColour(GravitasColours::panelBg());
+    g.fillRoundedRectangle(r, 3.0f);
+    g.setColour(GravitasColours::border());
+    g.drawRoundedRectangle(r.reduced(0.5f), 3.0f, 1.0f);
+
+    g.setColour(GravitasColours::textLabel());
+    g.setFont(monoFont(13.0f));
+    g.drawFittedText(text, juce::Rectangle<int>(0, 0, width, height).reduced(8, 4),
+                     juce::Justification::centredLeft, 3);
+}
+
 void GravitasLookAndFeel::fillVerticalGradient(juce::Graphics& g, juce::Rectangle<float> area,
                                                juce::Colour top, juce::Colour bottom)
 {

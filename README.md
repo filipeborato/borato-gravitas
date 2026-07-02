@@ -23,6 +23,7 @@ It belongs to a conceptual family of Borato plugins: **Borato EQ** (tone), **Bor
 - **Sidechain**: detector high-pass (HPF), tilt, `LISTEN` audition, and `Peak / RMS / Hybrid` detection.
 - **Oversampling**: `Off / 2x / 4x` — the whole inner path (crossover split, per-band compression, parallel mix) runs inside the oversampled domain; resampler latency is reported to the host.
 - **Presets**: 6 factory presets (Init, Dark Glue Bass, Master Bus Glue, Drum Weight, Vocal Density, Parallel Crush) plus user presets saved as XML under `Documents/Borato Company/Gravitas/Presets`. The header-bar widget steps through them (`<` / `>`) and clicking the preset name opens the load / Save As… / Delete menu.
+- **A/B & Undo**: header `A/B` switches between two full-state compare slots (Shift+click copies the current state to the other slot); `UNDO` steps back through parameter edits (Shift+click redoes), with each knob gesture grouped as one step.
 - **Per-band & Global Controls**: an 8-knob row (Input, Threshold, Ratio, Attack, Release, Knee, Makeup, Mix) that follows the selected band, plus per-band and global GR / Mix / Output readouts and Input/Output metering.
 - **High-Quality UI**: premium, dark, vectorial aesthetic rendered purely via JUCE procedural drawing (no static PNG backgrounds).
 
@@ -110,7 +111,7 @@ JUCE is located in this order: an explicit `-DGRAVITAS_JUCE_SOURCE_DIR=...`, the
 
 ## Status
 
-The full UI, the multiband parallel DSP engine (including real 2x/4x oversampling) and the preset system are implemented and wired together. **Known limitation:** the header-bar `A/B` and `UNDO` buttons are still visual stubs.
+The full UI, the multiband parallel DSP engine (including real 2x/4x oversampling), the preset system, A/B compare and undo history are implemented and wired together.
 
 ---
 
