@@ -2,7 +2,7 @@
 
 <JUCERPROJECT id="BqGr1" name="BoratoGravitas" projectType="audioplug" useAppConfig="0"
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" companyName="Borato Company"
-              companyWebsite="borato.audio" version="0.1.0" cppLanguageStandard="20"
+              companyWebsite="borato.audio" version="0.0.1" cppLanguageStandard="20"
               bundleIdentifier="com.boratocompany.boratogravitas" pluginName="BORATO GRAVITAS"
               pluginDesc="Multiband parallel character compressor for mixing and mastering."
               pluginManufacturer="Borato Company" pluginManufacturerCode="Bora"
