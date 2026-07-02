@@ -73,6 +73,13 @@ void BoratoGravitasAudioProcessorEditor::timerCallback()
     // Meters.
     inMeter.setLevels(m.inL.load(), m.inR.load());
     outMeter.setLevels(m.outL.load(), m.outR.load());
+
+    // Undo housekeeping: while no mouse button is held, close the current
+    // transaction so each knob drag/gesture becomes one undoable step.
+    auto& undo = processor.undoManager;
+    if (! juce::Component::isMouseButtonDownAnywhere())
+        undo.beginNewTransaction();
+    header.setUndoState(undo.canUndo(), undo.canRedo());
 }
 
 juce::Rectangle<int> BoratoGravitasAudioProcessorEditor::mapRect(float x, float y, float w, float h) const

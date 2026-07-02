@@ -97,6 +97,8 @@ target_sources(BoratoGravitas
         Source/PluginProcessor.h
         Source/PluginParameters.cpp
         Source/PluginParameters.h
+        Source/PresetManager.cpp
+        Source/PresetManager.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
         Source/MeterState.h

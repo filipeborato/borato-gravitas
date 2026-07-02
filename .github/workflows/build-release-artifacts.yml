@@ -1,0 +1,491 @@
+name: Build Release Artifacts
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - release
+      - "release/**"
+      - "ci/**"
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# The product version lives in exactly one place: the `project(... VERSION ...)`
+# line in CMakeLists.txt. Each job reads it at runtime into GRAVITAS_VERSION
+# (via GITHUB_ENV), so bumping the release is a one-line change in CMakeLists.txt
+# and every artifact name / release asset follows automatically.
+
+jobs:
+  build-windows:
+    name: Windows x64 Release
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Resolve version from CMakeLists.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=$(sed -nE 's/^[[:space:]]*project\(BoratoGravitas[[:space:]]+VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          test -n "$ver"
+          echo "Resolved BORATO GRAVITAS version: $ver"
+          echo "GRAVITAS_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -G "Visual Studio 17 2022" -A x64
+          -DGRAVITAS_FETCH_JUCE=ON
+          -DGRAVITAS_COPY_PLUGIN_AFTER_BUILD=OFF
+
+      - name: Build Release
+        run: >
+          cmake --build build --config Release
+          --target BoratoGravitas_VST3 BoratoGravitas_Standalone
+
+      - name: Package artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $root = "build\BoratoGravitas_artefacts\Release"
+          $dist = "dist"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+
+          $base = "BoratoGravitas-v$env:GRAVITAS_VERSION-Windows-x64"
+
+          # VST3 is a bundle folder; keep the parent so the zip extracts as
+          # "BORATO GRAVITAS.vst3/...".
+          Compress-Archive -Path "$root\VST3\BORATO GRAVITAS.vst3" `
+                           -DestinationPath "$dist\$base-VST3.zip"
+          Compress-Archive -Path "$root\Standalone\BORATO GRAVITAS.exe" `
+                           -DestinationPath "$dist\$base-Standalone.zip"
+
+          $lines = @(
+            "# BORATO GRAVITAS Windows install (x64)"
+            ""
+            "The artifacts are unsigned development builds."
+            ""
+            "## Manual VST3"
+            ""
+            "Unzip ``$base-VST3.zip`` and copy ``BORATO GRAVITAS.vst3`` to:"
+            ""
+            "``C:\Program Files\Common Files\VST3\``"
+            ""
+            "## Standalone"
+            ""
+            "Unzip ``$base-Standalone.zip`` and run ``BORATO GRAVITAS.exe`` directly (no host required)."
+          )
+          $lines | Out-File -Encoding utf8 "$dist\INSTALL-Windows-x64.md"
+
+          Get-ChildItem $dist
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-VST3
+          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-VST3.zip
+          if-no-files-found: error
+
+      - name: Upload Standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-Standalone
+          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-Standalone.zip
+          if-no-files-found: error
+
+      - name: Upload install notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-install-notes
+          path: dist/INSTALL-Windows-x64.md
+          if-no-files-found: error
+
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-release-assets
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Attach assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-VST3.zip
+            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-Standalone.zip
+            dist/INSTALL-Windows-x64.md
+
+  build-macos:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runs_on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each slice is validated on a NATIVE runner so auval loads the
+          # component without Rosetta. Apple Silicon first shipped on macOS 11,
+          # so 11.0 is the justified minimum for the arm64 slice.
+          - name: macOS arm64 Release
+            runs_on: macos-15
+            architecture: arm64
+            artifact_suffix: macOS-arm64
+            deployment_target: "11.0"
+          # Intel slice on a native Intel runner; 10.15 (Catalina) is a safe min.
+          - name: macOS Intel Release
+            runs_on: macos-15-intel
+            architecture: x86_64
+            artifact_suffix: macOS-intel
+            deployment_target: "10.15"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Resolve version from CMakeLists.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=$(sed -nE 's/^[[:space:]]*project\(BoratoGravitas[[:space:]]+VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          test -n "$ver"
+          echo "Resolved BORATO GRAVITAS version: $ver"
+          echo "GRAVITAS_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -G Xcode
+          -DGRAVITAS_FETCH_JUCE=ON
+          -DGRAVITAS_COPY_PLUGIN_AFTER_BUILD=OFF
+          -DCMAKE_OSX_ARCHITECTURES=${{ matrix.architecture }}
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}
+          -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO
+          -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=""
+
+      - name: Build Release
+        run: cmake --build build --config Release
+
+      - name: Sign and validate Audio Unit
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          au="build/BoratoGravitas_artefacts/Release/AU/BORATO GRAVITAS.component"
+          test -d "$au"
+
+          # Ad-hoc sign the component in place. Because we sign the bundle that
+          # lives in the build tree, both the copy we install for auval AND the
+          # copy we zip below are the exact same signed/validated bundle.
+          codesign --force --deep --sign - "$au"
+          codesign --verify --deep --strict --verbose=2 "$au"
+
+          # Install into the per-user Components path so auval can discover it.
+          components="$HOME/Library/Audio/Plug-Ins/Components"
+          mkdir -p "$components"
+          rm -rf "$components/BORATO GRAVITAS.component"
+          cp -R "$au" "$components/"
+
+          installed="$components/BORATO GRAVITAS.component"
+
+          # Clear quarantine and the AU registration cache so a fresh scan runs.
+          xattr -dr com.apple.quarantine "$installed" || true
+          killall -9 AudioComponentRegistrar >/dev/null 2>&1 || true
+          rm -f "$HOME/Library/Caches/AudioUnitCache/com.apple.audiounits.cache" || true
+
+          # Make the validated slice (arm64 / x86_64) obvious in the log.
+          file "$installed/Contents/MacOS/"*
+
+          # Best-effort listing of our components; never fails the job.
+          auval -a | grep -i Borato || true
+
+          # Mandatory validation. Codes come from juce_add_plugin():
+          # IS_SYNTH -> aufx, PLUGIN_CODE = BqGr, MANUFACTURER_CODE = Bora.
+          # With `set -e`, a non-zero auval exit fails the whole workflow.
+          auval -v aufx BqGr Bora
+
+      - name: Package artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          artifact_root="build/BoratoGravitas_artefacts/Release"
+          dist="dist"
+          artifact_suffix="${{ matrix.artifact_suffix }}"
+          architecture="${{ matrix.architecture }}"
+          mkdir -p "$dist"
+
+          vst3="$artifact_root/VST3/BORATO GRAVITAS.vst3"
+          au="$artifact_root/AU/BORATO GRAVITAS.component"
+          standalone="$artifact_root/Standalone/BORATO GRAVITAS.app"
+
+          test -d "$vst3"
+          test -d "$au"
+          test -d "$standalone"
+
+          base="BoratoGravitas-v${GRAVITAS_VERSION}-${artifact_suffix}"
+
+          # NOTE: the AU is zipped from the same on-disk bundle that was signed
+          # and validated in the previous step.
+          ditto -c -k --keepParent "$vst3" "$dist/${base}-VST3.zip"
+          ditto -c -k --keepParent "$au" "$dist/${base}-AU.zip"
+          ditto -c -k --keepParent "$standalone" "$dist/${base}-Standalone.zip"
+
+          cat > "$dist/INSTALL-${artifact_suffix}.md" <<'EOF'
+          # BORATO GRAVITAS macOS install (@ARCH@)
+
+          The Audio Unit in this bundle is ad-hoc signed and was validated in CI
+          with `auval -v aufx BqGr Bora`. The VST3/Standalone artifacts are
+          unsigned development builds.
+
+          ## VST3
+
+          Unzip `BoratoGravitas-v@VER@-@SUFFIX@-VST3.zip` and copy `BORATO GRAVITAS.vst3` to:
+
+          ```text
+          ~/Library/Audio/Plug-Ins/VST3/
+          ```
+
+          ## AU
+
+          Unzip `BoratoGravitas-v@VER@-@SUFFIX@-AU.zip` and copy `BORATO GRAVITAS.component` to:
+
+          ```text
+          ~/Library/Audio/Plug-Ins/Components/
+          ```
+
+          You can re-validate locally with:
+
+          ```bash
+          auval -v aufx BqGr Bora
+          ```
+
+          ## Standalone
+
+          Unzip `BoratoGravitas-v@VER@-@SUFFIX@-Standalone.zip` and run `BORATO GRAVITAS.app` directly (no host required).
+
+          ## Gatekeeper note
+
+          The unsigned artifacts may be blocked by macOS the first time. If needed, remove quarantine after unzipping:
+
+          ```bash
+          xattr -dr com.apple.quarantine "BORATO GRAVITAS.vst3"
+          xattr -dr com.apple.quarantine "BORATO GRAVITAS.component"
+          xattr -dr com.apple.quarantine "BORATO GRAVITAS.app"
+          ```
+          EOF
+
+          # Fill in placeholders (kept out of the quoted heredoc so the markdown
+          # code fences survive verbatim).
+          sed -i '' \
+            -e "s/@VER@/${GRAVITAS_VERSION}/g" \
+            -e "s/@SUFFIX@/${artifact_suffix}/g" \
+            -e "s/@ARCH@/${architecture}/g" \
+            "$dist/INSTALL-${artifact_suffix}.md"
+
+          ls -la "$dist"
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-VST3
+          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-VST3.zip
+          if-no-files-found: error
+
+      - name: Upload AU
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-AU
+          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-AU.zip
+          if-no-files-found: error
+
+      - name: Upload Standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-Standalone
+          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-Standalone.zip
+          if-no-files-found: error
+
+      - name: Upload install notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-install-notes
+          path: dist/INSTALL-${{ matrix.artifact_suffix }}.md
+          if-no-files-found: error
+
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-release-assets
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Attach assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-VST3.zip
+            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-AU.zip
+            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-Standalone.zip
+            dist/INSTALL-${{ matrix.artifact_suffix }}.md
+
+  build-ubuntu:
+    name: Ubuntu Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Resolve version from CMakeLists.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=$(sed -nE 's/^[[:space:]]*project\(BoratoGravitas[[:space:]]+VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          test -n "$ver"
+          echo "Resolved BORATO GRAVITAS version: $ver"
+          echo "GRAVITAS_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Install JUCE Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libasound2-dev \
+            libjack-jackd2-dev \
+            libfreetype6-dev \
+            libfontconfig1-dev \
+            libx11-dev \
+            libxcomposite-dev \
+            libxcursor-dev \
+            libxext-dev \
+            libxinerama-dev \
+            libxrandr-dev \
+            libxrender-dev \
+            xvfb
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DGRAVITAS_FETCH_JUCE=ON
+          -DGRAVITAS_COPY_PLUGIN_AFTER_BUILD=OFF
+
+      - name: Build Release
+        run: cmake --build build
+
+      - name: Package artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          artifact_root="build/BoratoGravitas_artefacts/Release"
+          dist="dist"
+          mkdir -p "$dist"
+
+          vst3="$artifact_root/VST3/BORATO GRAVITAS.vst3"
+          standalone="$artifact_root/Standalone/BORATO GRAVITAS"
+
+          test -d "$vst3"
+          test -f "$standalone"
+          chmod +x "$standalone"
+
+          base="BoratoGravitas-v${GRAVITAS_VERSION}-Ubuntu"
+
+          tar -czf "$dist/${base}-VST3.tar.gz" -C "$artifact_root/VST3" "BORATO GRAVITAS.vst3"
+          tar -czf "$dist/${base}-Standalone.tar.gz" -C "$artifact_root/Standalone" "BORATO GRAVITAS"
+
+          cat > "$dist/INSTALL-Ubuntu.md" <<'EOF'
+          # BORATO GRAVITAS Ubuntu install
+
+          These artifacts are unsigned development builds.
+
+          ## VST3
+
+          Extract `BoratoGravitas-v@VER@-Ubuntu-VST3.tar.gz` and copy `BORATO GRAVITAS.vst3` to:
+
+          ```text
+          ~/.vst3/
+          ```
+
+          Then rescan plugins in your DAW.
+
+          ## Standalone
+
+          Extract `BoratoGravitas-v@VER@-Ubuntu-Standalone.tar.gz` and run:
+
+          ```bash
+          chmod +x "BORATO GRAVITAS"
+          ./"BORATO GRAVITAS"
+          ```
+          EOF
+
+          sed -i -e "s/@VER@/${GRAVITAS_VERSION}/g" "$dist/INSTALL-Ubuntu.md"
+
+          ls -la "$dist"
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-VST3
+          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-VST3.tar.gz
+          if-no-files-found: error
+
+      - name: Upload Standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-Standalone
+          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-Standalone.tar.gz
+          if-no-files-found: error
+
+      - name: Upload install notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-install-notes
+          path: dist/INSTALL-Ubuntu.md
+          if-no-files-found: error
+
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-release-assets
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Attach assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-VST3.tar.gz
+            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-Standalone.tar.gz
+            dist/INSTALL-Ubuntu.md

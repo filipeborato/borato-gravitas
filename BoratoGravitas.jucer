@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<JUCERPROJECT id="BqGr1" name="BoratoGravitas" projectType="audioplug" useAppConfig="0"
+              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" companyName="Borato Company"
+              companyWebsite="borato.audio" version="0.1.0" cppLanguageStandard="20"
+              bundleIdentifier="com.boratocompany.boratogravitas" pluginName="BORATO GRAVITAS"
+              pluginDesc="Multiband parallel character compressor for mixing and mastering."
+              pluginManufacturer="Borato Company" pluginManufacturerCode="Bora"
+              pluginCode="BqGr" pluginChannelConfigs="{1,1},{2,2}" pluginFormats="buildAU,buildStandalone,buildVST3">
+  <MAINGROUP id="root" name="BoratoGravitas">
+    <GROUP id="src" name="Source">
+      <FILE id="procCpp" name="PluginProcessor.cpp" compile="1" resource="0"
+            file="Source/PluginProcessor.cpp"/>
+      <FILE id="procH" name="PluginProcessor.h" compile="0" resource="0"
+            file="Source/PluginProcessor.h"/>
+      <FILE id="editCpp" name="PluginEditor.cpp" compile="1" resource="0"
+            file="Source/PluginEditor.cpp"/>
+      <FILE id="editH" name="PluginEditor.h" compile="0" resource="0" file="Source/PluginEditor.h"/>
+      <FILE id="paramsCpp" name="PluginParameters.cpp" compile="1" resource="0"
+            file="Source/PluginParameters.cpp"/>
+      <FILE id="paramsH" name="PluginParameters.h" compile="0" resource="0"
+            file="Source/PluginParameters.h"/>
+      <FILE id="presetCpp" name="PresetManager.cpp" compile="1" resource="0"
+            file="Source/PresetManager.cpp"/>
+      <FILE id="presetH" name="PresetManager.h" compile="0" resource="0"
+            file="Source/PresetManager.h"/>
+      <FILE id="meterH" name="MeterState.h" compile="0" resource="0" file="Source/MeterState.h"/>
+      <GROUP id="dsp" name="dsp">
+        <FILE id="xoverCpp" name="Crossover.cpp" compile="1" resource="0"
+              file="Source/dsp/Crossover.cpp"/>
+        <FILE id="xoverH" name="Crossover.h" compile="0" resource="0" file="Source/dsp/Crossover.h"/>
+        <FILE id="scCpp" name="SidechainProcessor.cpp" compile="1" resource="0"
+              file="Source/dsp/SidechainProcessor.cpp"/>
+        <FILE id="scH" name="SidechainProcessor.h" compile="0" resource="0"
+              file="Source/dsp/SidechainProcessor.h"/>
+        <FILE id="bcCpp" name="BandCompressor.cpp" compile="1" resource="0"
+              file="Source/dsp/BandCompressor.cpp"/>
+        <FILE id="bcH" name="BandCompressor.h" compile="0" resource="0"
+              file="Source/dsp/BandCompressor.h"/>
+        <FILE id="matCpp" name="MatterStage.cpp" compile="1" resource="0"
+              file="Source/dsp/MatterStage.cpp"/>
+        <FILE id="matH" name="MatterStage.h" compile="0" resource="0" file="Source/dsp/MatterStage.h"/>
+        <FILE id="engCpp" name="GravitasEngine.cpp" compile="1" resource="0"
+              file="Source/dsp/GravitasEngine.cpp"/>
+        <FILE id="engH" name="GravitasEngine.h" compile="0" resource="0"
+              file="Source/dsp/GravitasEngine.h"/>
+      </GROUP>
+      <GROUP id="ui" name="ui">
+        <FILE id="lnfCpp" name="GravitasLookAndFeel.cpp" compile="1" resource="0"
+              file="Source/ui/GravitasLookAndFeel.cpp"/>
+        <FILE id="lnfH" name="GravitasLookAndFeel.h" compile="0" resource="0"
+              file="Source/ui/GravitasLookAndFeel.h"/>
+        <FILE id="modelH" name="GravitasModel.h" compile="0" resource="0"
+              file="Source/ui/GravitasModel.h"/>
+        <FILE id="curveCpp" name="TransferCurveComponent.cpp" compile="1" resource="0"
+              file="Source/ui/TransferCurveComponent.cpp"/>
+        <FILE id="curveH" name="TransferCurveComponent.h" compile="0" resource="0"
+              file="Source/ui/TransferCurveComponent.h"/>
+        <FILE id="tabsCpp" name="BandTabsComponent.cpp" compile="1" resource="0"
+              file="Source/ui/BandTabsComponent.cpp"/>
+        <FILE id="tabsH" name="BandTabsComponent.h" compile="0" resource="0"
+              file="Source/ui/BandTabsComponent.h"/>
+        <FILE id="readoutCpp" name="BandReadoutStrip.cpp" compile="1" resource="0"
+              file="Source/ui/BandReadoutStrip.cpp"/>
+        <FILE id="readoutH" name="BandReadoutStrip.h" compile="0" resource="0"
+              file="Source/ui/BandReadoutStrip.h"/>
+        <FILE id="hdrCpp" name="HeaderBarComponent.cpp" compile="1" resource="0"
+              file="Source/ui/HeaderBarComponent.cpp"/>
+        <FILE id="hdrH" name="HeaderBarComponent.h" compile="0" resource="0"
+              file="Source/ui/HeaderBarComponent.h"/>
+        <FILE id="knobCpp" name="GravitasKnob.cpp" compile="1" resource="0"
+              file="Source/ui/GravitasKnob.cpp"/>
+        <FILE id="knobH" name="GravitasKnob.h" compile="0" resource="0"
+              file="Source/ui/GravitasKnob.h"/>
+        <FILE id="rowCpp" name="KnobRow.cpp" compile="1" resource="0"
+              file="Source/ui/KnobRow.cpp"/>
+        <FILE id="rowH" name="KnobRow.h" compile="0" resource="0" file="Source/ui/KnobRow.h"/>
+        <FILE id="meterCpp" name="MeterComponent.cpp" compile="1" resource="0"
+              file="Source/ui/MeterComponent.cpp"/>
+        <FILE id="meterH2" name="MeterComponent.h" compile="0" resource="0"
+              file="Source/ui/MeterComponent.h"/>
+        <FILE id="choiceCpp" name="ChoiceSelector.cpp" compile="1" resource="0"
+              file="Source/ui/ChoiceSelector.cpp"/>
+        <FILE id="choiceH" name="ChoiceSelector.h" compile="0" resource="0"
+              file="Source/ui/ChoiceSelector.h"/>
+        <FILE id="scPanelCpp" name="SidechainPanel.cpp" compile="1" resource="0"
+              file="Source/ui/SidechainPanel.cpp"/>
+        <FILE id="scPanelH" name="SidechainPanel.h" compile="0" resource="0"
+              file="Source/ui/SidechainPanel.h"/>
+        <FILE id="linkCpp" name="BandLinkPanel.cpp" compile="1" resource="0"
+              file="Source/ui/BandLinkPanel.cpp"/>
+        <FILE id="linkH" name="BandLinkPanel.h" compile="0" resource="0"
+              file="Source/ui/BandLinkPanel.h"/>
+        <FILE id="footerH" name="FooterComponent.h" compile="0" resource="0"
+              file="Source/ui/FooterComponent.h"/>
+      </GROUP>
+    </GROUP>
+  </MAINGROUP>
+  <MODULES>
+    <MODULE id="juce_audio_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_devices" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_formats" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_plugin_client" showAllCode="1" useLocalCopy="0"
+            useGlobalPath="1"/>
+    <MODULE id="juce_audio_processors" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_processors_headless" showAllCode="1" useLocalCopy="0"
+            useGlobalPath="1"/>
+    <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_dsp" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_gui_extra" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+  </MODULES>
+  <JUCEOPTIONS JUCE_STRICT_REFCOUNTEDPOINTER="1" JUCE_VST3_CAN_REPLACE_VST2="0"
+               JUCE_WEB_BROWSER="0" JUCE_USE_CURL="0"/>
+  <EXPORTFORMATS>
+    <VS2026 targetFolder="Builds/VisualStudio2026">
+      <CONFIGURATIONS>
+        <CONFIGURATION isDebug="1" name="Debug"/>
+        <CONFIGURATION isDebug="0" name="Release"/>
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="juce_audio_basics" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_audio_devices" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_audio_formats" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_audio_plugin_client" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_audio_processors" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_audio_processors_headless" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_audio_utils" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_core" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_data_structures" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_dsp" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_events" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_graphics" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_gui_basics" path="C:\JUCE\modules"/>
+        <MODULEPATH id="juce_gui_extra" path="C:\JUCE\modules"/>
+      </MODULEPATHS>
+    </VS2026>
+  </EXPORTFORMATS>
+</JUCERPROJECT>

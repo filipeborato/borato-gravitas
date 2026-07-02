@@ -41,14 +41,19 @@ public:
                   juce::AudioProcessorValueTreeState& apvts,
                   GravitasMeterState& meterState);
 
+    // Resampler latency for a given oversample mode (0=Off, 1=2x, 2=4x).
+    // Valid after prepare(). Used by the processor to report host latency.
+    int getLatencySamplesForMode (int osMode) const noexcept;
+
 private:
     static constexpr int kNumBands = GravitasParams::numBands;
 
     // ---- Oversampling ----
-    // Independent OS objects per band: each band's filter state must not leak
-    // into adjacent bands, so we can't share a single object across 4 streams.
-    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, kNumBands> os2x;
-    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, kNumBands> os4x;
+    // Whole-chain oversampling: one up/down pair wraps the entire
+    // split -> per-band compression -> parallel-mix path, so the crossover and
+    // all band DSP run at the oversampled rate and dry/wet stay phase-aligned.
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling2x;
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling4x;
 
     // ---- DSP modules ----
     Crossover crossover;
@@ -62,11 +67,9 @@ private:
     std::array<Band, kNumBands> bands;
 
     // ---- Working buffers (pre-allocated in prepare) ----
-    // Per-band stereo split buffers — size = 2 * maxSamplesPerBlock
-    // Stored as a flat array: [band][channel * maxBlock + sample]
-    // Using juce::AudioBuffer<float> (pre-allocated, no realloc in process)
-    std::array<juce::AudioBuffer<float>, kNumBands> bandBufs; // each [2 ch x maxBlock]
-    juce::AudioBuffer<float> overBuf; // oversampled buffer for inner path
+    // Per-band stereo split buffers. Sized for the worst case (4x oversampled
+    // block) because the inner path may run inside the oversampled domain.
+    std::array<juce::AudioBuffer<float>, kNumBands> bandBufs; // each [2 ch x maxBlock*4]
 
     int   maxSamplesPerBlock_ { 0 };
     double sampleRate_        { 44100.0 };
@@ -150,13 +153,13 @@ private:
     float globalGrAccum { 0.f };
 
     // ---- Internal processing ----
-    // Inner compression path (may run at 2x/4x sample rate inside oversampling).
-    void processInner (juce::AudioBuffer<float>& buf,
-                       float inputTrimLin,
-                       int   osMode,
-                       int   activeBands,
-                       const std::array<bool, kNumBands>& bandOn,
-                       SidechainProcessor::DetectorMode detectorMode,
+    // Inner path: crossover split -> per-band compression/matter -> parallel
+    // and global mix. Runs on `block`, which is either the host buffer (OS off)
+    // or the oversampled block (2x/4x). Fills bandGrAccum / globalGrAccum.
+    void processInner (juce::dsp::AudioBlock<float>& block,
+                       const std::array<bool,  kNumBands>& bandOn,
+                       const std::array<float, kNumBands>& bandMixLin,
+                       float globalMixLin,
                        bool  scListen);
 
     // Reads all per-band params into their smoothers (block-rate step) and pushes to DSP modules.
@@ -191,8 +194,7 @@ private:
     };
     std::array<BandParamPtrs, kNumBands> bandPtrs;
 
-    // Previous oversample mode to detect changes (requires re-prepare).
+    // Previous oversample mode to detect changes (band DSP must be re-prepared
+    // at the new effective rate when this changes).
     int prevOsMode { 0 };
-    double lastSampleRate { 0.0 };
-    int    lastMaxBlock   { 0 };
 };

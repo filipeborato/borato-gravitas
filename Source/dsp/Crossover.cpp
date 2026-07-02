@@ -34,6 +34,13 @@ void Crossover::reset()
             }
 }
 
+void Crossover::setSampleRate (double sampleRate) noexcept
+{
+    sampleRate_ = sampleRate;
+    dirty_      = true;
+    reset();
+}
+
 void Crossover::setFrequencies (float f1Hz, float f2Hz, float f3Hz) noexcept
 {
     // Clamp to safe range (avoid Nyquist violations).

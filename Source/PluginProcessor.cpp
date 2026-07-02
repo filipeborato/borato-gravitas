@@ -5,13 +5,33 @@ BoratoGravitasAudioProcessor::BoratoGravitasAudioProcessor()
     : AudioProcessor(BusesProperties()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
           .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts(*this, nullptr, "PARAMETERS", createParameterLayout())
+      apvts(*this, &undoManager, "PARAMETERS", createParameterLayout())
 {
+    apvts.addParameterListener(GravitasParams::oversample, this);
+}
+
+BoratoGravitasAudioProcessor::~BoratoGravitasAudioProcessor()
+{
+    apvts.removeParameterListener(GravitasParams::oversample, this);
 }
 
 void BoratoGravitasAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     engine.prepare(sampleRate, samplesPerBlock);
+
+    const int osMode = (int) *apvts.getRawParameterValue(GravitasParams::oversample);
+    setLatencySamples(engine.getLatencySamplesForMode(osMode));
+}
+
+void BoratoGravitasAudioProcessor::parameterChanged(const juce::String&, float)
+{
+    triggerAsyncUpdate(); // oversample changed — re-report latency off-thread
+}
+
+void BoratoGravitasAudioProcessor::handleAsyncUpdate()
+{
+    const int osMode = (int) *apvts.getRawParameterValue(GravitasParams::oversample);
+    setLatencySamples(engine.getLatencySamplesForMode(osMode));
 }
 
 bool BoratoGravitasAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -47,8 +67,13 @@ void BoratoGravitasAudioProcessor::getStateInformation(juce::MemoryBlock& destDa
 void BoratoGravitasAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
+    {
         if (xml->hasTagName(apvts.state.getType()))
+        {
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            presetManager.stateRestored();
+        }
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

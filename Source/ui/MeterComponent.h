@@ -24,11 +24,27 @@ private:
     static constexpr float dbBot = -60.0f;
     static constexpr int   segments = 28;
 
-    void drawColumn(juce::Graphics&, juce::Rectangle<float> col, float dbLevel) const;
+    // Peak-hold ballistics (wall-clock: hold, then fall).
+    static constexpr double holdMs     = 800.0;
+    static constexpr float  fallDbPerS = 24.0f;
+
+    struct PeakHold
+    {
+        float  db          { -100.0f };
+        double holdUntilMs { 0.0 };
+
+        // Returns true when the displayed peak moved.
+        bool update(float levelDb, double nowMs, double dtMs);
+    };
+
+    void drawColumn(juce::Graphics&, juce::Rectangle<float> col,
+                    float dbLevel, float peakDb) const;
 
     GravitasLookAndFeel& lnf;
     juce::String caption;
     float levelL { -100.0f }, levelR { -100.0f };
+    PeakHold peakL, peakR;
+    double lastUpdateMs { 0.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MeterComponent)
 };

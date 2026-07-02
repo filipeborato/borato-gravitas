@@ -188,7 +188,11 @@ void TransferCurveComponent::drawBand(juce::Graphics& g, juce::Rectangle<float> 
     const auto& b = table[(size_t) index];
     const auto colour = bandColour(index);
 
-    const float fillAlpha   = selected ? 0.26f : (masterView ? 0.085f : 0.06f);
+    // Live gain reduction makes the gravity field "breathe": the shaded
+    // region between dry and wet brightens as the band pulls energy in.
+    const float grBoost     = juce::jlimit(0.0f, 1.0f, std::abs(b.grDb) / 12.0f);
+    const float fillAlpha   = (selected ? 0.26f : (masterView ? 0.085f : 0.06f))
+                              + grBoost * (selected ? 0.22f : (masterView ? 0.12f : 0.05f));
     const float wetAlpha    = selected ? 1.00f : (masterView ? 0.80f  : 0.40f);
     const float blendAlpha  = selected ? 0.85f : (masterView ? 0.55f  : 0.28f);
     const float wetWidth    = (selected ? 2.4f : (masterView ? 1.8f : 1.4f)) * s;
@@ -347,10 +351,13 @@ void TransferCurveComponent::paint(juce::Graphics& g)
         g.setColour(colour);
         g.drawEllipse(node.x - 5.5f * s, node.y - 5.5f * s, 11.0f * s, 11.0f * s, 2.0f * s);
 
-        GravitasLookAndFeel::drawTrackedText(g,
-            "THR " + formatDb(b.thresholdDb, 1) + " dB   " + juce::String(b.ratio, 1) + ":1",
-            juce::Rectangle<float>(dbToX(b.thresholdDb, plot) - 70.0f * s,
-                                   plot.getBottom() - 20.0f * s, 140.0f * s, 14.0f * s),
+        juce::String readout = "THR " + formatDb(b.thresholdDb, 1) + " dB   "
+                             + juce::String(b.ratio, 1) + ":1";
+        if (b.grDb < -0.05f)
+            readout << "   GR " << formatDb(b.grDb, 1) << " dB";
+        GravitasLookAndFeel::drawTrackedText(g, readout,
+            juce::Rectangle<float>(dbToX(b.thresholdDb, plot) - 105.0f * s,
+                                   plot.getBottom() - 20.0f * s, 210.0f * s, 14.0f * s),
             colour.brighter(0.2f), 10.0f * s, 0.5f * s, juce::Justification::centred);
     }
 

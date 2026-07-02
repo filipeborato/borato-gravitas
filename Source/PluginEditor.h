@@ -37,7 +37,8 @@ private:
     juce::AudioProcessorValueTreeState& apvts;
     GravitasLookAndFeel lookAndFeel;
 
-    HeaderBarComponent     header   { lookAndFeel, processor.apvts };
+    HeaderBarComponent     header   { lookAndFeel, processor.apvts, processor.presetManager,
+                                      processor.undoManager };
     MeterComponent         inMeter  { lookAndFeel, "INPUT" };
     MeterComponent         outMeter { lookAndFeel, "OUTPUT" };
     BandTabsComponent      tabs     { lookAndFeel };
@@ -49,6 +50,9 @@ private:
     SidechainPanel         sidechain{ lookAndFeel, processor.apvts };
     BandLinkPanel          bandLink { lookAndFeel, processor.apvts };
     FooterComponent        footer   { lookAndFeel };
+
+    // Hover tooltips for the header buttons and knobs (styled by lookAndFeel).
+    juce::TooltipWindow    tooltips { this, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BoratoGravitasAudioProcessorEditor)
 };

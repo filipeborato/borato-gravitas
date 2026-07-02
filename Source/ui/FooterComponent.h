@@ -3,7 +3,7 @@
 #include <JuceHeader.h>
 #include "GravitasLookAndFeel.h"
 
-// Footer slogan strip: WEIGHT • DENSITY • MOVEMENT.
+// Footer slogan strip: WEIGHT - DENSITY - MOVEMENT.
 class FooterComponent final : public juce::Component
 {
 public:
@@ -12,7 +12,10 @@ public:
     void paint(juce::Graphics& g) override
     {
         const float s = (float) getHeight() / 28.0f;
-        GravitasLookAndFeel::drawTrackedText(g, "WEIGHT   \xe2\x80\xa2   DENSITY   \xe2\x80\xa2   MOVEMENT",
+        // ASCII hyphen, not the Unicode bullet: the monospace fallback font on
+        // some Windows setups lacks a glyph for U+2022, which trips the JUCE
+        // text-shaping assertion in debug builds.
+        GravitasLookAndFeel::drawTrackedText(g, "WEIGHT   -   DENSITY   -   MOVEMENT",
             getLocalBounds().toFloat(), GravitasColours::dryLine().withAlpha(0.75f),
             12.0f * s, 4.0f * s, juce::Justification::centred);
     }

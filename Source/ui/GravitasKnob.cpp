@@ -21,7 +21,8 @@ void GravitasKnob::setAccent(juce::Colour c)
 void GravitasKnob::attachTo(juce::AudioProcessorValueTreeState& apvts, const juce::String& paramId)
 {
     attachment.reset(); // detach before rebinding
-    if (paramId.isEmpty() || apvts.getParameter(paramId) == nullptr)
+    auto* param = apvts.getParameter(paramId);
+    if (paramId.isEmpty() || param == nullptr)
     {
         detach();
         return;
@@ -30,6 +31,12 @@ void GravitasKnob::attachTo(juce::AudioProcessorValueTreeState& apvts, const juc
     knob.setEnabled(true);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, paramId, knob);
+
+    // Double-click snaps back to the parameter default; the tooltip names the
+    // bound parameter in full (the caption is an abbreviation).
+    knob.setDoubleClickReturnValue(true, param->convertFrom0to1(param->getDefaultValue()));
+    knob.setTooltip(param->getName(64) + " - double-click to reset");
+
     updateValueText();
     repaint();
 }
@@ -38,6 +45,7 @@ void GravitasKnob::detach()
 {
     attachment.reset();
     knob.setEnabled(false);
+    knob.setTooltip({});
     valueText = "--";
     repaint();
 }
