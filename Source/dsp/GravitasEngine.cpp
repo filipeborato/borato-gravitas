@@ -315,6 +315,13 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
     }
     else
     {
+        // GR meters update once per block, but relC is a per-sample pole —
+        // advance it by the block length so the release stays wall-clock
+        // correct (same fix as Smoother::processBlock). All GR ballistics
+        // share the same relC, so one pow covers band + global meters.
+        const float relBlk = std::pow (meterGlobalGr.relC,
+                                       static_cast<float> (numSamples));
+
         // Per-band GR metering with ballistic smoothing.
         for (int b = 0; b < kNumBands; ++b)
         {
@@ -328,7 +335,7 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
             if (-grMag < m.val)
                 m.val = -grMag;
             else
-                m.val = m.relC * m.val + (1.f - m.relC) * 0.f; // decay toward 0
+                m.val = relBlk * m.val; // decay toward 0
             meterState.bandGr[(size_t) b].store (m.val, std::memory_order_relaxed);
         }
 
@@ -337,8 +344,7 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
         if (avgGr < meterGlobalGr.val)
             meterGlobalGr.val = avgGr;
         else
-            meterGlobalGr.val = meterGlobalGr.relC * meterGlobalGr.val
-                                + (1.f - meterGlobalGr.relC) * 0.f;
+            meterGlobalGr.val = relBlk * meterGlobalGr.val;
         meterState.globalGr.store (meterGlobalGr.val, std::memory_order_relaxed);
     }
 
