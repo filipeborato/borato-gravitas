@@ -71,6 +71,8 @@ JUCE is located in this order: an explicit `-DGRAVITAS_JUCE_SOURCE_DIR=...`, the
    ```
    *Artefacts are generated under `build/BoratoGravitas_artefacts/Release/` (VST3, Standalone).*
 
+**Without CMake:** `BoratoGravitas.jucer` at the project root can be opened directly in the [Projucer](https://juce.com/discover/projucer) (JUCE 8.0.12+, local `C:\JUCE` checkout) and re-saved to generate a Visual Studio 2026 solution under `Builds/VisualStudio2026/` — useful for building/debugging straight from Visual Studio without configuring CMake. If you're on Visual Studio 2022, change the exporter in the Projucer before saving.
+
 ### macOS
 
 1. Clone the repository:
