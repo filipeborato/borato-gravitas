@@ -15,8 +15,6 @@ void GravitasEngine::prepare (double sampleRate, int maxSamplesPerBlock)
 {
     sampleRate_        = sampleRate;
     maxSamplesPerBlock_ = maxSamplesPerBlock;
-    lastSampleRate     = sampleRate;
-    lastMaxBlock       = maxSamplesPerBlock;
 
     // ---- Smoothers ----
     inputTrimSm.prepare (sampleRate);  inputTrimSm.reset (0.f);
@@ -56,11 +54,12 @@ void GravitasEngine::prepare (double sampleRate, int maxSamplesPerBlock)
     }
 
     // ---- Per-band working buffers ----
+    // Worst case: the inner path runs inside the 4x-oversampled domain.
     for (auto& buf : bandBufs)
-        buf.setSize (2, maxSamplesPerBlock, false, true, true); // keep existing, clear, don't reallocate if same size
+        buf.setSize (2, maxSamplesPerBlock * 4, false, true, true); // keep existing, clear, don't reallocate if same size
 
     // ---- Oversampling ----
-    // Use filterType = MaxQuality for clean band-splitting interaction.
+    // Polyphase IIR halfband: lowest latency, fine for a compressor wet path.
     oversampling2x = std::make_unique<juce::dsp::Oversampling<float>> (
         2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
     oversampling4x = std::make_unique<juce::dsp::Oversampling<float>> (
@@ -68,9 +67,6 @@ void GravitasEngine::prepare (double sampleRate, int maxSamplesPerBlock)
 
     oversampling2x->initProcessing (static_cast<size_t> (maxSamplesPerBlock));
     oversampling4x->initProcessing (static_cast<size_t> (maxSamplesPerBlock));
-
-    // Oversampled buffer: 2ch x (maxBlock * 4)
-    overBuf.setSize (2, maxSamplesPerBlock * 4, false, true, true);
 
     // ---- Metering ----
     meterInL.prepare   (sampleRate);
@@ -151,8 +147,8 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
 
     // ---- Read global parameters ----
     const bool bypass    = (*pBypass > 0.5f);
-    // osMode: 0=Off, 1=2x, 2=4x — reserved for future oversampling integration
-    [[maybe_unused]] const int osMode = static_cast<int> (*pOversample + 0.5f);
+    // osMode: 0=Off, 1=2x, 2=4x
+    const int  osMode    = juce::jlimit (0, 2, static_cast<int> (*pOversample + 0.5f));
     const int  modeIdx   = static_cast<int> (*pMode       + 0.5f);
     const int  matterIdx = static_cast<int> (*pMatter     + 0.5f);
     const int  detIdx    = static_cast<int> (*pScDetector + 0.5f);
@@ -177,6 +173,29 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
             meterState.bandGr[(size_t) b].store (0.f, std::memory_order_relaxed);
         meterState.globalGr.store (0.f, std::memory_order_relaxed);
         return;
+    }
+
+    // ---- Oversample mode change: re-prepare the inner path at the new rate ----
+    // The crossover and all band DSP run inside the oversampled domain, so
+    // their coefficients must be derived from the effective rate. All these
+    // prepare() calls are alloc-free (coefficient recompute + state reset),
+    // which keeps this safe on the audio thread.
+    if (osMode != prevOsMode)
+    {
+        const double effRate = sampleRate_ * static_cast<double> (1 << osMode);
+
+        crossover.setSampleRate (effRate);
+        for (auto& band : bands)
+        {
+            band.sc.prepare     (effRate);
+            band.comp.prepare   (effRate);
+            band.matter.prepare (effRate);
+        }
+
+        if (osMode == 1 && oversampling2x) oversampling2x->reset();
+        if (osMode == 2 && oversampling4x) oversampling4x->reset();
+
+        prevOsMode = osMode;
     }
 
     // ---- Global param smoothing (block-rate: advance by numSamples per call) ----
@@ -242,160 +261,20 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
             buffer.applyGain (ch, 0, numSamples, inputTrimLin);
     }
 
-    // ---- Crossover split ----
-    // For each sample and channel, split into kNumBands band buffers.
-    for (int b = 0; b < kNumBands; ++b)
-        bandBufs[(size_t) b].clear();
-
-    for (int ch = 0; ch < std::min (numCh, 2); ++ch)
+    // ---- Inner path (split -> compress -> mix), optionally oversampled ----
     {
-        const float* src = buffer.getReadPointer (ch);
-        float bandSamples[kNumBands];
+        juce::dsp::AudioBlock<float> block (buffer);
 
-        for (int s = 0; s < numSamples; ++s)
+        if (osMode == 0)
         {
-            crossover.processSample (src[s], ch, bandSamples);
-            for (int b = 0; b < kNumBands; ++b)
-                bandBufs[(size_t) b].setSample (ch, s, bandSamples[b]);
+            processInner (block, bandOn, bandMixLin, globalMixLin, scListen);
         }
-    }
-
-    // ---- Per-band parallel compression ----
-    // GR accumulators for metering.
-    for (int b = 0; b < kNumBands; ++b)
-        bandGrAccum[(size_t) b] = 0.f;
-    globalGrAccum = 0.f;
-
-    // We'll accumulate the processed (wet) sum into the output buffer.
-    // The dry signal (pre-compression) is kept in bandBufs.
-    // Output = sum over bands of [ dry * (1 - mix) + wet * mix ] then * globalMix
-    //        + input * (1 - globalMix)
-
-    // Save the pre-crossover input for global mix dry path.
-    // We need the original input (after input trim) — but we've already modified buffer.
-    // Strategy: reconstruct from band sum (crossover is lossless by design).
-    // After split, the band sum = original signal (LR crossover is APF-summing).
-    // We'll accumulate band outs back into the output buffer.
-
-    buffer.clear(); // will accumulate
-
-    for (int b = 0; b < kNumBands; ++b)
-    {
-        auto& band    = bands[(size_t) b];
-        auto& bbuf    = bandBufs[(size_t) b];
-        float mixLin  = bandMixLin[(size_t) b];
-        float grAccum = 0.f;
-        int   grCount = 0;
-
-        if (!bandOn[(size_t) b])
+        else
         {
-            // Band disabled — pass dry through at full mix (no compression).
-            for (int ch = 0; ch < std::min (numCh, 2); ++ch)
-            {
-                const float* src = bbuf.getReadPointer (ch);
-                float*       dst = buffer.getWritePointer (ch);
-                for (int s = 0; s < numSamples; ++s)
-                    dst[s] += src[s];
-            }
-            continue;
-        }
-
-        // Compress + matter per sample, stereo-linked sidechain (average L+R).
-        for (int s = 0; s < numSamples; ++s)
-        {
-            // Stereo-linked sidechain: mean of both channels.
-            float scL   = (numCh > 0) ? bbuf.getSample (0, s) : 0.f;
-            float scR   = (numCh > 1) ? bbuf.getSample (1, s) : scL;
-            float scMono = (scL + scR) * 0.5f;
-
-            float scLevel = band.sc.processSample (scMono);
-            float grDb    = 0.f;
-
-            for (int ch = 0; ch < std::min (numCh, 2); ++ch)
-            {
-                float drySample = bbuf.getSample (ch, s);
-                float wetSample = band.comp.processSample (scLevel, drySample, grDb);
-
-                // Matter stage on wet path only.
-                if (scListen)
-                {
-                    // SC listen: output the sidechain signal
-                    buffer.addSample (ch, s, scLevel);
-                }
-                else
-                {
-                    // Apply matter colouration to wet.
-                    float matteredWet = band.matter.processSample (wetSample);
-                    // Parallel band mix.
-                    float out = drySample * (1.f - mixLin) + matteredWet * mixLin;
-                    buffer.addSample (ch, s, out);
-                }
-            }
-
-            grAccum += grDb;
-            ++grCount;
-        }
-
-        // Per-band GR metering: average GR over block.
-        float avgGr  = (grCount > 0) ? (grAccum / static_cast<float> (grCount)) : 0.f;
-        bandGrAccum[(size_t) b] = avgGr;
-        globalGrAccum += avgGr;
-    }
-
-    // SC listen mode: output was set above; no further processing.
-    if (scListen)
-    {
-        // Scale by number of bands to avoid summing 4x.
-        buffer.applyGain (1.f / static_cast<float> (kNumBands));
-        // Apply output trim and publish meters.
-        buffer.applyGain (outputLin);
-        // Meters
-        meterState.inL.store (meterInL.val, std::memory_order_relaxed);
-        meterState.inR.store (meterInR.val, std::memory_order_relaxed);
-        for (int s = 0; s < numSamples; ++s)
-        {
-            meterOutL.process (std::abs (buffer.getSample (0, s)));
-            meterOutR.process ((numCh > 1) ? std::abs (buffer.getSample (1, s)) : 0.f);
-        }
-        meterState.outL.store (meterOutL.val, std::memory_order_relaxed);
-        meterState.outR.store (meterOutR.val, std::memory_order_relaxed);
-        for (int b = 0; b < kNumBands; ++b)
-            meterState.bandGr[(size_t) b].store (0.f, std::memory_order_relaxed);
-        meterState.globalGr.store (0.f, std::memory_order_relaxed);
-        return;
-    }
-
-    // ---- Global mix: blend processed sum with original (pre-crossover, pre-trim) ----
-    // We don't have the pre-crossover signal buffered separately — the dry path is
-    // embedded per-band. GlobalMix at 100% = fully processed, 0% = fully dry.
-    // When < 100%: we need the summed-band dry.
-    // Reconstruct dry sum: since LR crossover sums flat, re-summing bands = input.
-    // We can compute this by summing the band dry buffers BEFORE the parallel mix.
-    // However we already consumed bandBufs into the output (wet).
-    // Solution: the per-band parallel mix already blended dry+wet per band.
-    // GlobalMix is a master wet/dry: scale current output (which is sum of per-band mixes)
-    // and add back the unprocessed version.
-    // The unprocessed version = the band sum without any processing.
-    // We still have the bandBufs (they are read-only during the loop above).
-    // Let's use them to form the dry sum.
-
-    if (globalMixLin < 0.9999f)
-    {
-        // Build a temporary dry sum from band buffers (still intact as input).
-        // Note: buffer currently holds the wet-mix output.
-        // We need: out = wet * globalMix + dry * (1 - globalMix)
-        // where dry = sum of band buffers (= input after trim).
-        for (int ch = 0; ch < std::min (numCh, 2); ++ch)
-        {
-            float* outPtr = buffer.getWritePointer (ch);
-            for (int s = 0; s < numSamples; ++s)
-            {
-                // Reconstruct dry by summing bands
-                float dry = 0.f;
-                for (int b = 0; b < kNumBands; ++b)
-                    dry += bandBufs[(size_t) b].getSample (ch, s);
-                outPtr[s] = outPtr[s] * globalMixLin + dry * (1.f - globalMixLin);
-            }
+            auto& os      = (osMode == 1) ? *oversampling2x : *oversampling4x;
+            auto  osBlock = os.processSamplesUp (block);
+            processInner (osBlock, bandOn, bandMixLin, globalMixLin, scListen);
+            os.processSamplesDown (block);
         }
     }
 
@@ -427,26 +306,33 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
         meterOutR.process ((numCh > 1) ? std::abs (buffer.getSample (1, s)) : 0.f);
     }
 
-    // Per-band GR metering with ballistic smoothing.
-    for (int b = 0; b < kNumBands; ++b)
+    if (scListen)
     {
-        // bandGrAccum is in dB (≤ 0); convert to a peak-style ballistic.
-        float grDb  = bandGrAccum[(size_t) b];
-        // For GR meters: more negative = more reduction = "higher" on the meter.
-        // We track the most-negative (highest GR) value.
-        auto& m = meterBandGr[(size_t) b];
-        // Use magnitude for ballistic, negate for store.
-        float grMag = std::abs (grDb); // 0 = no reduction
-        // Convert to fake "dBFS" scale reusing MeterBallistic: use direct dB input.
-        if (-grMag < m.val)
-            m.val = -grMag;
-        else
-            m.val = m.relC * m.val + (1.f - m.relC) * 0.f; // decay toward 0
-        meterState.bandGr[(size_t) b].store (m.val, std::memory_order_relaxed);
+        // Sidechain audition: no meaningful gain reduction to display.
+        for (int b = 0; b < kNumBands; ++b)
+            meterState.bandGr[(size_t) b].store (0.f, std::memory_order_relaxed);
+        meterState.globalGr.store (0.f, std::memory_order_relaxed);
     }
-
-    // Global GR: average across active bands.
+    else
     {
+        // Per-band GR metering with ballistic smoothing.
+        for (int b = 0; b < kNumBands; ++b)
+        {
+            // bandGrAccum is in dB (≤ 0); convert to a peak-style ballistic.
+            float grDb  = bandGrAccum[(size_t) b];
+            // For GR meters: more negative = more reduction = "higher" on the meter.
+            // We track the most-negative (highest GR) value.
+            auto& m = meterBandGr[(size_t) b];
+            // Use magnitude for ballistic, negate for store.
+            float grMag = std::abs (grDb); // 0 = no reduction
+            if (-grMag < m.val)
+                m.val = -grMag;
+            else
+                m.val = m.relC * m.val + (1.f - m.relC) * 0.f; // decay toward 0
+            meterState.bandGr[(size_t) b].store (m.val, std::memory_order_relaxed);
+        }
+
+        // Global GR: average across active bands.
         float avgGr = globalGrAccum / static_cast<float> (kNumBands);
         if (avgGr < meterGlobalGr.val)
             meterGlobalGr.val = avgGr;
@@ -460,6 +346,142 @@ void GravitasEngine::process (juce::AudioBuffer<float>& buffer,
     meterState.inR.store  (meterInR.val,  std::memory_order_relaxed);
     meterState.outL.store (meterOutL.val, std::memory_order_relaxed);
     meterState.outR.store (meterOutR.val, std::memory_order_relaxed);
+}
+
+// ============================================================================
+//  Inner path — crossover split, per-band compression + matter, parallel and
+//  global mix. Runs at the effective (possibly oversampled) rate on `block`.
+// ============================================================================
+void GravitasEngine::processInner (juce::dsp::AudioBlock<float>& block,
+                                    const std::array<bool,  kNumBands>& bandOn,
+                                    const std::array<float, kNumBands>& bandMixLin,
+                                    float globalMixLin,
+                                    bool  scListen)
+{
+    const int numSamples = static_cast<int> (block.getNumSamples());
+    const int numCh      = static_cast<int> (juce::jmin (block.getNumChannels(), (size_t) 2));
+
+    // ---- Crossover split ----
+    for (int b = 0; b < kNumBands; ++b)
+        bandBufs[(size_t) b].clear();
+
+    for (int ch = 0; ch < numCh; ++ch)
+    {
+        const float* src = block.getChannelPointer ((size_t) ch);
+        float bandSamples[kNumBands];
+
+        for (int s = 0; s < numSamples; ++s)
+        {
+            crossover.processSample (src[s], ch, bandSamples);
+            for (int b = 0; b < kNumBands; ++b)
+                bandBufs[(size_t) b].setSample (ch, s, bandSamples[b]);
+        }
+    }
+
+    // ---- Per-band parallel compression ----
+    for (int b = 0; b < kNumBands; ++b)
+        bandGrAccum[(size_t) b] = 0.f;
+    globalGrAccum = 0.f;
+
+    // The block was consumed by the split above; it now becomes the output
+    // accumulator: sum over bands of [ dry * (1 - mix) + wet * mix ]. The dry
+    // splits stay untouched in bandBufs for the global-mix reconstruction.
+    block.clear();
+
+    for (int b = 0; b < kNumBands; ++b)
+    {
+        auto& band    = bands[(size_t) b];
+        auto& bbuf    = bandBufs[(size_t) b];
+        float mixLin  = bandMixLin[(size_t) b];
+        float grAccum = 0.f;
+        int   grCount = 0;
+
+        if (!bandOn[(size_t) b])
+        {
+            // Band disabled — pass dry through at full mix (no compression).
+            for (int ch = 0; ch < numCh; ++ch)
+            {
+                const float* src = bbuf.getReadPointer (ch);
+                float*       dst = block.getChannelPointer ((size_t) ch);
+                for (int s = 0; s < numSamples; ++s)
+                    dst[s] += src[s];
+            }
+            continue;
+        }
+
+        // Compress + matter per sample, stereo-linked sidechain (average L+R).
+        for (int s = 0; s < numSamples; ++s)
+        {
+            float scL    = (numCh > 0) ? bbuf.getSample (0, s) : 0.f;
+            float scR    = (numCh > 1) ? bbuf.getSample (1, s) : scL;
+            float scMono = (scL + scR) * 0.5f;
+
+            float scLevel = band.sc.processSample (scMono);
+            float grDb    = 0.f;
+
+            for (int ch = 0; ch < numCh; ++ch)
+            {
+                float  drySample = bbuf.getSample (ch, s);
+                float  wetSample = band.comp.processSample (scLevel, drySample, grDb);
+                float* dst       = block.getChannelPointer ((size_t) ch);
+
+                if (scListen)
+                {
+                    // SC listen: output the sidechain signal.
+                    dst[s] += scLevel;
+                }
+                else
+                {
+                    // Matter colouration on the wet path only, then band mix.
+                    float matteredWet = band.matter.processSample (wetSample);
+                    dst[s] += drySample * (1.f - mixLin) + matteredWet * mixLin;
+                }
+            }
+
+            grAccum += grDb;
+            ++grCount;
+        }
+
+        // Per-band GR metering: average GR over block.
+        float avgGr = (grCount > 0) ? (grAccum / static_cast<float> (grCount)) : 0.f;
+        bandGrAccum[(size_t) b] = avgGr;
+        globalGrAccum += avgGr;
+    }
+
+    if (scListen)
+    {
+        // Scale by number of bands to avoid summing 4x.
+        block.multiplyBy (1.f / static_cast<float> (kNumBands));
+        return;
+    }
+
+    // ---- Global mix: blend the wet sum with the reconstructed dry sum ----
+    // The LR crossover sums flat, so re-summing the untouched dry splits in
+    // bandBufs recovers the (post-trim) input.
+    if (globalMixLin < 0.9999f)
+    {
+        for (int ch = 0; ch < numCh; ++ch)
+        {
+            float* outPtr = block.getChannelPointer ((size_t) ch);
+            for (int s = 0; s < numSamples; ++s)
+            {
+                float dry = 0.f;
+                for (int b = 0; b < kNumBands; ++b)
+                    dry += bandBufs[(size_t) b].getSample (ch, s);
+                outPtr[s] = outPtr[s] * globalMixLin + dry * (1.f - globalMixLin);
+            }
+        }
+    }
+}
+
+// ============================================================================
+int GravitasEngine::getLatencySamplesForMode (int osMode) const noexcept
+{
+    if (osMode == 1 && oversampling2x != nullptr)
+        return juce::roundToInt (oversampling2x->getLatencyInSamples());
+    if (osMode == 2 && oversampling4x != nullptr)
+        return juce::roundToInt (oversampling4x->getLatencyInSamples());
+    return 0;
 }
 
 // ============================================================================

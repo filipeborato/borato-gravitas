@@ -24,6 +24,11 @@ public:
     // Reset filter state (call on stream restart).
     void reset();
 
+    // Alloc-free sample-rate change (e.g. when the oversampling factor flips).
+    // Safe on the audio thread: recomputes coefficients lazily and clears the
+    // already-allocated filter state.
+    void setSampleRate (double sampleRate) noexcept;
+
     // Process one sample for one channel. Splits into 4 band outputs.
     // bandOut[0..3] = LOW, LOW-MID, HIGH-MID, HIGH
     void processSample (float input, int channel, float bandOut[numBands]) noexcept;

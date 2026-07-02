@@ -2,8 +2,9 @@
 #include "../PluginParameters.h"
 
 HeaderBarComponent::HeaderBarComponent(GravitasLookAndFeel& l,
-                                       juce::AudioProcessorValueTreeState& s)
-    : lnf(l), apvts(s)
+                                       juce::AudioProcessorValueTreeState& s,
+                                       PresetManager& p)
+    : lnf(l), apvts(s), presets(p)
 {
     auto styleGhost = [](juce::TextButton& b)
     {
@@ -25,6 +26,23 @@ HeaderBarComponent::HeaderBarComponent(GravitasLookAndFeel& l,
 
     osButton.onClick = [this] { cycleOversample(); };
     refreshOsText();
+
+    prevPreset.onClick = [this] { presets.loadPrevious(); };
+    nextPreset.onClick = [this] { presets.loadNext(); };
+
+    presetName = presets.getCurrentPresetName();
+    presets.addChangeListener(this);
+}
+
+HeaderBarComponent::~HeaderBarComponent()
+{
+    presets.removeChangeListener(this);
+}
+
+void HeaderBarComponent::changeListenerCallback(juce::ChangeBroadcaster*)
+{
+    presetName = presets.getCurrentPresetName();
+    repaint();
 }
 
 void HeaderBarComponent::setGlobalGr(float grDb)
@@ -53,6 +71,77 @@ void HeaderBarComponent::cycleOversample()
     }
 }
 
+void HeaderBarComponent::mouseDown(const juce::MouseEvent& e)
+{
+    if (presetNameArea.contains(e.getPosition()))
+        showPresetMenu();
+}
+
+void HeaderBarComponent::showPresetMenu()
+{
+    const auto current = presets.getCurrentPresetName();
+
+    juce::PopupMenu menu;
+    menu.setLookAndFeel(&lnf);
+
+    juce::Component::SafePointer<HeaderBarComponent> safe(this);
+
+    menu.addSectionHeader("FACTORY");
+    for (const auto& name : presets.getFactoryPresetNames())
+        menu.addItem(name, true, name == current,
+                     [safe, name] { if (safe != nullptr) safe->presets.loadFactoryPreset(name); });
+
+    const auto userNames = presets.getUserPresetNames();
+    if (! userNames.isEmpty())
+    {
+        menu.addSectionHeader("USER");
+        for (const auto& name : userNames)
+            menu.addItem(name, true, name == current,
+                         [safe, name] { if (safe != nullptr) safe->presets.loadUserPreset(name); });
+    }
+
+    menu.addSeparator();
+    menu.addItem("Save As...", [safe] { if (safe != nullptr) safe->promptSaveAs(); });
+
+    if (presets.isUserPreset(current))
+        menu.addItem("Delete \"" + current + "\"",
+                     [safe, current] { if (safe != nullptr) safe->presets.deleteUserPreset(current); });
+
+    menu.addItem("Open Presets Folder...", [safe]
+    {
+        if (safe != nullptr)
+        {
+            auto dir = safe->presets.getUserPresetDirectory();
+            dir.createDirectory();
+            dir.revealToUser();
+        }
+    });
+
+    menu.showMenuAsync(juce::PopupMenu::Options()
+                           .withTargetComponent(this)
+                           .withTargetScreenArea(localAreaToGlobal(presetNameArea)));
+}
+
+void HeaderBarComponent::promptSaveAs()
+{
+    auto* window = new juce::AlertWindow("Save Preset",
+                                         "Preset name:",
+                                         juce::MessageBoxIconType::NoIcon,
+                                         this);
+    window->addTextEditor("name", presets.getCurrentPresetName());
+    window->addButton("Save",   1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<HeaderBarComponent> safe(this);
+    window->enterModalState(true,
+        juce::ModalCallbackFunction::create([safe, window](int result)
+        {
+            if (result == 1 && safe != nullptr)
+                safe->presets.saveCurrentAs(window->getTextEditorContents("name"));
+        }),
+        true /* delete when dismissed */);
+}
+
 void HeaderBarComponent::resized()
 {
     const float s = (float) getHeight() / 64.0f;
@@ -74,7 +163,7 @@ void HeaderBarComponent::resized()
     auto centre = juce::Rectangle<int>(getWidth() / 2 - presetW / 2, r.getY(), presetW, bh);
     prevPreset.setBounds(centre.removeFromLeft(juce::roundToInt(30.0f * s)));
     nextPreset.setBounds(centre.removeFromRight(juce::roundToInt(30.0f * s)));
-    // (centre middle painted as the preset name)
+    presetNameArea = centre; // middle span — painted as the (clickable) preset name
 }
 
 void HeaderBarComponent::paint(juce::Graphics& g)
@@ -97,9 +186,7 @@ void HeaderBarComponent::paint(juce::Graphics& g)
         GravitasColours::textDim(), 9.0f * s, 1.6f * s, juce::Justification::topLeft);
 
     // --- Centre: preset name between the arrows ---
-    auto presetMid = juce::Rectangle<float>(prevPreset.getRight(), prevPreset.getY(),
-                                            (float) (nextPreset.getX() - prevPreset.getRight()),
-                                            (float) prevPreset.getHeight());
+    auto presetMid = presetNameArea.toFloat();
     g.setColour(GravitasColours::panelBg());
     g.fillRoundedRectangle(presetMid.reduced(1.0f * s, 0.0f), 3.0f * s);
     g.setColour(GravitasColours::border());

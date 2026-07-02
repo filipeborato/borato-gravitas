@@ -21,6 +21,8 @@ It belongs to a conceptual family of Borato plugins: **Borato EQ** (tone), **Bor
 - **Character Modes**: `Clean`, `Opto`, `FET`, `Vari-Mu`, `VCA`, `Crush` — distinct detector ballistics and knee/harmonic behaviour, from transparent glue to extreme parallel crush.
 - **Matter Stage** (the Borato signature, applied to the wet path): `Transparent`, `Iron`, `Tube`, `Tape`, `Dust` — transformer weight, tube warmth, tape density or lo-fi texture, without touching the dry transient path.
 - **Sidechain**: detector high-pass (HPF), tilt, `LISTEN` audition, and `Peak / RMS / Hybrid` detection.
+- **Oversampling**: `Off / 2x / 4x` — the whole inner path (crossover split, per-band compression, parallel mix) runs inside the oversampled domain; resampler latency is reported to the host.
+- **Presets**: 6 factory presets (Init, Dark Glue Bass, Master Bus Glue, Drum Weight, Vocal Density, Parallel Crush) plus user presets saved as XML under `Documents/Borato Company/Gravitas/Presets`. The header-bar widget steps through them (`<` / `>`) and clicking the preset name opens the load / Save As… / Delete menu.
 - **Per-band & Global Controls**: an 8-knob row (Input, Threshold, Ratio, Attack, Release, Knee, Makeup, Mix) that follows the selected band, plus per-band and global GR / Mix / Output readouts and Input/Output metering.
 - **High-Quality UI**: premium, dark, vectorial aesthetic rendered purely via JUCE procedural drawing (no static PNG backgrounds).
 
@@ -32,7 +34,7 @@ The source is split into two clearly-separated workstreams that meet through a s
 
 | Layer | Location | Responsibility |
 |-------|----------|----------------|
-| **Shared contract** | `Source/PluginParameters.*`, `Source/MeterState.h` | All parameter IDs/ranges and the lock-free metering bridge (per-band & global gain reduction, I/O levels). |
+| **Shared contract** | `Source/PluginParameters.*`, `Source/MeterState.h`, `Source/PresetManager.*` | All parameter IDs/ranges, the lock-free metering bridge (per-band & global gain reduction, I/O levels) and the factory/user preset flow. |
 | **DSP engine** | `Source/dsp/` (`Crossover`, `SidechainProcessor`, `BandCompressor`, `MatterStage`, `GravitasEngine`) + `Source/PluginProcessor.*` | Real-time-safe multiband parallel compression; reads the APVTS, writes the meters. |
 | **GUI** | `Source/ui/` + `Source/PluginEditor.*` | The Gravity Field display, meters, knob row, Mode/Matter/Sidechain panels; binds to the APVTS and reads the meters. |
 
@@ -108,7 +110,7 @@ JUCE is located in this order: an explicit `-DGRAVITAS_JUCE_SOURCE_DIR=...`, the
 
 ## Status
 
-The full UI and the multiband parallel DSP engine are implemented and wired together. **Known limitation:** the oversampling stage is initialised but not yet wrapped around the compression path (the `OS` control currently switches state without resampling).
+The full UI, the multiband parallel DSP engine (including real 2x/4x oversampling) and the preset system are implemented and wired together. **Known limitation:** the header-bar `A/B` and `UNDO` buttons are still visual stubs.
 
 ---
 

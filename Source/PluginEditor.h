@@ -37,7 +37,7 @@ private:
     juce::AudioProcessorValueTreeState& apvts;
     GravitasLookAndFeel lookAndFeel;
 
-    HeaderBarComponent     header   { lookAndFeel, processor.apvts };
+    HeaderBarComponent     header   { lookAndFeel, processor.apvts, processor.presetManager };
     MeterComponent         inMeter  { lookAndFeel, "INPUT" };
     MeterComponent         outMeter { lookAndFeel, "OUTPUT" };
     BandTabsComponent      tabs     { lookAndFeel };
