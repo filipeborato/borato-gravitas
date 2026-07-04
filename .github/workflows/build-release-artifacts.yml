@@ -54,7 +54,7 @@ jobs:
       - name: Build Release
         run: >
           cmake --build build --config Release
-          --target BoratoGravitas_VST3 BoratoGravitas_Standalone
+          --target BoratoGravitas_VST3
 
       - name: Package artifacts
         shell: pwsh
@@ -71,8 +71,6 @@ jobs:
           # "BORATO GRAVITAS.vst3/...".
           Compress-Archive -Path "$root\VST3\BORATO GRAVITAS.vst3" `
                            -DestinationPath "$dist\$base-VST3.zip"
-          Compress-Archive -Path "$root\Standalone\BORATO GRAVITAS.exe" `
-                           -DestinationPath "$dist\$base-Standalone.zip"
 
           $lines = @(
             "# BORATO GRAVITAS Windows install (x64)"
@@ -84,10 +82,6 @@ jobs:
             "Unzip ``$base-VST3.zip`` and copy ``BORATO GRAVITAS.vst3`` to:"
             ""
             "``C:\Program Files\Common Files\VST3\``"
-            ""
-            "## Standalone"
-            ""
-            "Unzip ``$base-Standalone.zip`` and run ``BORATO GRAVITAS.exe`` directly (no host required)."
           )
           $lines | Out-File -Encoding utf8 "$dist\INSTALL-Windows-x64.md"
 
@@ -98,13 +92,6 @@ jobs:
         with:
           name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-VST3
           path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-VST3.zip
-          if-no-files-found: error
-
-      - name: Upload Standalone
-        uses: actions/upload-artifact@v4
-        with:
-          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-Standalone
-          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-Standalone.zip
           if-no-files-found: error
 
       - name: Upload install notes
@@ -128,7 +115,6 @@ jobs:
           draft: true
           files: |
             dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-VST3.zip
-            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Windows-x64-Standalone.zip
             dist/INSTALL-Windows-x64.md
 
   build-macos:
@@ -237,11 +223,9 @@ jobs:
 
           vst3="$artifact_root/VST3/BORATO GRAVITAS.vst3"
           au="$artifact_root/AU/BORATO GRAVITAS.component"
-          standalone="$artifact_root/Standalone/BORATO GRAVITAS.app"
 
           test -d "$vst3"
           test -d "$au"
-          test -d "$standalone"
 
           base="BoratoGravitas-v${GRAVITAS_VERSION}-${artifact_suffix}"
 
@@ -249,14 +233,13 @@ jobs:
           # and validated in the previous step.
           ditto -c -k --keepParent "$vst3" "$dist/${base}-VST3.zip"
           ditto -c -k --keepParent "$au" "$dist/${base}-AU.zip"
-          ditto -c -k --keepParent "$standalone" "$dist/${base}-Standalone.zip"
 
           cat > "$dist/INSTALL-${artifact_suffix}.md" <<'EOF'
           # BORATO GRAVITAS macOS install (@ARCH@)
 
           The Audio Unit in this bundle is ad-hoc signed and was validated in CI
-          with `auval -v aufx BqGr Bora`. The VST3/Standalone artifacts are
-          unsigned development builds.
+          with `auval -v aufx BqGr Bora`. The VST3 artifact is an
+          unsigned development build.
 
           ## VST3
 
@@ -280,10 +263,6 @@ jobs:
           auval -v aufx BqGr Bora
           ```
 
-          ## Standalone
-
-          Unzip `BoratoGravitas-v@VER@-@SUFFIX@-Standalone.zip` and run `BORATO GRAVITAS.app` directly (no host required).
-
           ## Gatekeeper note
 
           The unsigned artifacts may be blocked by macOS the first time. If needed, remove quarantine after unzipping:
@@ -291,7 +270,6 @@ jobs:
           ```bash
           xattr -dr com.apple.quarantine "BORATO GRAVITAS.vst3"
           xattr -dr com.apple.quarantine "BORATO GRAVITAS.component"
-          xattr -dr com.apple.quarantine "BORATO GRAVITAS.app"
           ```
           EOF
 
@@ -319,13 +297,6 @@ jobs:
           path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-AU.zip
           if-no-files-found: error
 
-      - name: Upload Standalone
-        uses: actions/upload-artifact@v4
-        with:
-          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-Standalone
-          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-Standalone.zip
-          if-no-files-found: error
-
       - name: Upload install notes
         uses: actions/upload-artifact@v4
         with:
@@ -348,7 +319,6 @@ jobs:
           files: |
             dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-VST3.zip
             dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-AU.zip
-            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-${{ matrix.artifact_suffix }}-Standalone.zip
             dist/INSTALL-${{ matrix.artifact_suffix }}.md
 
   build-ubuntu:
@@ -412,16 +382,15 @@ jobs:
           mkdir -p "$dist"
 
           vst3="$artifact_root/VST3/BORATO GRAVITAS.vst3"
-          standalone="$artifact_root/Standalone/BORATO GRAVITAS"
+          clap="$artifact_root/CLAP/BORATO GRAVITAS.clap"
 
           test -d "$vst3"
-          test -f "$standalone"
-          chmod +x "$standalone"
+          test -f "$clap"
 
           base="BoratoGravitas-v${GRAVITAS_VERSION}-Ubuntu"
 
           tar -czf "$dist/${base}-VST3.tar.gz" -C "$artifact_root/VST3" "BORATO GRAVITAS.vst3"
-          tar -czf "$dist/${base}-Standalone.tar.gz" -C "$artifact_root/Standalone" "BORATO GRAVITAS"
+          tar -czf "$dist/${base}-CLAP.tar.gz" -C "$artifact_root/CLAP" "BORATO GRAVITAS.clap"
 
           cat > "$dist/INSTALL-Ubuntu.md" <<'EOF'
           # BORATO GRAVITAS Ubuntu install
@@ -438,14 +407,15 @@ jobs:
 
           Then rescan plugins in your DAW.
 
-          ## Standalone
+          ## CLAP
 
-          Extract `BoratoGravitas-v@VER@-Ubuntu-Standalone.tar.gz` and run:
+          Extract `BoratoGravitas-v@VER@-Ubuntu-CLAP.tar.gz` and copy `BORATO GRAVITAS.clap` to:
 
-          ```bash
-          chmod +x "BORATO GRAVITAS"
-          ./"BORATO GRAVITAS"
+          ```text
+          ~/.clap/
           ```
+
+          Then rescan plugins in your DAW.
           EOF
 
           sed -i -e "s/@VER@/${GRAVITAS_VERSION}/g" "$dist/INSTALL-Ubuntu.md"
@@ -459,11 +429,11 @@ jobs:
           path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-VST3.tar.gz
           if-no-files-found: error
 
-      - name: Upload Standalone
+      - name: Upload CLAP
         uses: actions/upload-artifact@v4
         with:
-          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-Standalone
-          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-Standalone.tar.gz
+          name: BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-CLAP
+          path: dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-CLAP.tar.gz
           if-no-files-found: error
 
       - name: Upload install notes
@@ -487,5 +457,5 @@ jobs:
           draft: true
           files: |
             dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-VST3.tar.gz
-            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-Standalone.tar.gz
+            dist/BoratoGravitas-v${{ env.GRAVITAS_VERSION }}-Ubuntu-CLAP.tar.gz
             dist/INSTALL-Ubuntu.md
