@@ -68,6 +68,16 @@ if(WIN32)
     endfunction()
 endif()
 
+# CLAP support via clap-juce-extensions
+include(FetchContent)
+FetchContent_Declare(
+    clap-juce-extensions
+    GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+    GIT_TAG main
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(clap-juce-extensions)
+
 juce_add_plugin(BoratoGravitas
     COMPANY_NAME "Borato Company"
     BUNDLE_ID com.boratocompany.boratogravitas
@@ -79,9 +89,12 @@ juce_add_plugin(BoratoGravitas
     COPY_PLUGIN_AFTER_BUILD ${GRAVITAS_COPY_PLUGIN_AFTER_BUILD}
     PLUGIN_MANUFACTURER_CODE Bora
     PLUGIN_CODE BqGr
-    FORMATS Standalone AU VST3
+    FORMATS AU VST3
     PRODUCT_NAME "BORATO GRAVITAS"
 )
+
+clap_juce_extensions_plugin(TARGET BoratoGravitas CLAP_ID "com.boratocompany.boratogravitas" CLAP_FEATURES "audio-effect" "compressor" "dynamics")
+
 
 juce_generate_juce_header(BoratoGravitas)
 
